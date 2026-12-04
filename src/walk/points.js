@@ -1,0 +1,199 @@
+// Turns every stand-in mesh into a cloud of colored points, parented to it,
+// so animated props keep working. Colors come from the mesh's look (base
+// color + a procedural texture), and each point carries baked sun visibility
+// and ambient occlusion, a random number, a category and its light zone.
+import * as THREE from 'three';
+import { MeshSurfaceSampler } from 'three/examples/jsm/math/MeshSurfaceSampler.js';
+import { zoneOf } from './world.js';
+
+// category shares (tune freely): calm, music, camera
+export const SHARES = { calm: 0.7, music: 0.15, camera: 0.15 };
+
+// ---- tiny value noise for textures ----
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const fbm = (x, y) => vnoise(x, y) * 0.6 + vnoise(x * 2.1, y * 2.1) * 0.28 + vnoise(x * 4.3, y * 4.3) * 0.12;
+
+// Procedural textures: return a brightness multiplier (and may tint `c`).
+const TEX = {
+  paint: (p, n, c) => 0.97 + 0.05 * fbm(p.x * 1.3 + p.z * 1.1, p.y * 1.3),
+  oak: (p, n, c) => { // planks run east-west, 0.19 m wide, with grain
+    const row = Math.floor(p.z / 0.19), off = hash(row, 3) * 2.4;
+    const along = p.x + off, plank = Math.floor(along / 1.2);
+    const tone = 0.88 + 0.16 * hash(row, plank);
+    const grain = 0.93 + 0.07 * Math.sin((p.z * 60 + fbm(along * 2, p.z * 8) * 6));
+    const seam = (Math.abs((p.z / 0.19) - Math.round(p.z / 0.19)) < 0.03 || Math.abs((along / 1.2) - Math.round(along / 1.2)) < 0.004) ? 0.7 : 1;
+    return tone * grain * seam;
+  },
+  tile: (p, n, c) => { const gx = Math.abs(p.x / 0.3 - Math.round(p.x / 0.3)), gz = Math.abs(p.z / 0.3 - Math.round(p.z / 0.3)); return (gx < 0.04 || gz < 0.04) ? 0.78 : 0.98 + 0.04 * hash(Math.floor(p.x / 0.3), Math.floor(p.z / 0.3)); },
+  wood: (p, n, c) => 0.9 + 0.1 * Math.sin((p.x + p.z) * 40 + fbm(p.y * 6, p.x * 3) * 5),
+  weave: (p, n, c) => 0.94 + 0.06 * ((Math.sin(p.x * 220) * Math.sin(p.z * 220 + p.y * 220)) > 0 ? 1 : -1) * 0.5 + 0.03 * fbm(p.x * 4, p.z * 4),
+  rug: (p, n, c) => {
+    const dx = p.x - 3.2, dz = p.z - 5.6, r = Math.hypot(dx, dz), a = Math.atan2(dz, dx);
+    if (r > 1.08) { c.set('#55286F'); return 1; }
+    if (r > 0.98) { c.set('#FBF3EE'); return 1; }
+    const petal = Math.cos(a * 8) * 0.12 + 0.62;
+    if (Math.abs(r - petal) < 0.05) { c.set('#690017'); return 1; }
+    if (r < 0.28) { c.set('#E9DDF5'); return 1; }
+    return 0.92 + 0.08 * Math.sin(r * 40);
+  },
+};
+
+// ---- shadow + AO bake helpers ----
+export function bakeShadow(renderer, scene, meshes, sunDir, size) {
+  const cam = new THREE.OrthographicCamera(-8, 8, 8, -8, 0.1, 40);
+  const center = new THREE.Vector3(4.8, 1.0, 4.0);
+  cam.position.copy(center).addScaledVector(sunDir, 18); cam.lookAt(center); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+  const rt = new THREE.WebGLRenderTarget(size, size);
+  // depth split into two 8-bit channels (hi, lo): plenty for a 16 m deep bake
+  const mat = new THREE.ShaderMaterial({ side: THREE.DoubleSide,
+    vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'void main(){ float z = gl_FragCoord.z * 255.0; gl_FragColor = vec4(floor(z) / 255.0, fract(z), 0.0, 1.0); }' });
+  const was = meshes.map((m) => m.material.visible);
+  meshes.forEach((m) => { m.material = m.material.clone(); m.material.visible = true; });
+  const hiddenOthers = [];
+  scene.traverse((o) => { if (o.isPoints && o.visible) { o.visible = false; hiddenOthers.push(o); } });
+  scene.overrideMaterial = mat;
+  renderer.setRenderTarget(rt); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(scene, cam);
+  const px = new Uint8Array(size * size * 4); renderer.readRenderTargetPixels(rt, 0, 0, size, size, px);
+  renderer.setRenderTarget(null); scene.overrideMaterial = null;
+  meshes.forEach((m, i) => { m.material.visible = was[i]; });
+  hiddenOthers.forEach((o) => { o.visible = true; });
+  rt.dispose(); mat.dispose();
+  const depth = new Float32Array(size * size);
+  for (let i = 0; i < size * size; i++) depth[i] = (px[i * 4] + px[i * 4 + 1] / 255) / 255;
+  const v = new THREE.Vector3();
+  return (p, n) => { // fraction of sun reaching world point p (normal n), 3x3 PCF
+    v.copy(p).addScaledVector(n, 0.03).project(cam);
+    const u = (v.x * 0.5 + 0.5) * size, w = (v.y * 0.5 + 0.5) * size, z = v.z * 0.5 + 0.5;
+    let lit = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const xx = Math.min(size - 1, Math.max(0, Math.round(u + i))), yy = Math.min(size - 1, Math.max(0, Math.round(w + j)));
+      lit += z - 0.002 <= depth[yy * size + xx] ? 1 : 0;
+    }
+    return lit / 9;
+  };
+}
+
+function aoAt(p, colliders, Hc) {
+  let ao = 1;
+  // creases where walls meet floor and ceiling, and wall corners
+  let dw = 9, dw2 = 9;
+  for (const [x0, z0, x1, z1] of colliders.segs) {
+    const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((p.x - x0) * dx + (p.z - z0) * dz) / L2));
+    const d = Math.hypot(p.x - (x0 + dx * t), p.z - (z0 + dz * t)) - 0.06;
+    if (d < dw) { dw2 = dw; dw = d; } else if (d < dw2) dw2 = d;
+  }
+  dw = Math.max(0, dw); dw2 = Math.max(0, dw2);
+  ao *= 1 - 0.32 * Math.exp(-dw / 0.18) * (Math.exp(-p.y / 0.35) + Math.exp(-(Hc - p.y) / 0.35));
+  ao *= 1 - 0.25 * Math.exp(-dw / 0.2) * Math.exp(-dw2 / 0.2);
+  // contact shadows under and around furniture
+  for (const [x0, z0, x1, z1] of colliders.boxes) {
+    const dx = Math.max(x0 - p.x, 0, p.x - x1), dz = Math.max(z0 - p.z, 0, p.z - z1), d = Math.hypot(dx, dz);
+    if (d < 0.5 && p.y < 0.25) ao *= 1 - 0.45 * Math.exp(-d / 0.1) * (1 - p.y / 0.25);
+  }
+  return Math.max(0.35, ao);
+}
+
+// ---- sampling ----
+const tmpP = new THREE.Vector3(), tmpN = new THREE.Vector3(), tmpC = new THREE.Color(), wp = new THREE.Vector3(), wn = new THREE.Vector3();
+function geoArea(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const p = g.attributes.position; let a = 0;
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 3) { A.fromBufferAttribute(p, i); B.fromBufferAttribute(p, i + 1); C.fromBufferAttribute(p, i + 2); a += B.sub(A).cross(C.sub(A)).length() / 2; }
+  return a;
+}
+
+export function weightedArea(meshes) {
+  let a = 0;
+  for (const m of meshes) {
+    const s = new THREE.Vector3(); m.getWorldScale(s);
+    m.userData.area = geoArea(m.geometry) * s.x * s.y; // rough for uniform scale
+    a += m.userData.area * m.userData.look.density;
+  }
+  return a;
+}
+
+// perPoint: (worldPos, worldNormal) -> { sun, ao }
+export function sampleMesh(mesh, perM2, material, light) {
+  const look = mesh.userData.look;
+  const n = Math.max(12, Math.round(mesh.userData.area * look.density * perM2));
+  const edgeSegs = [];
+  if (look.edges) {
+    const eg = new THREE.EdgesGeometry(mesh.geometry, 28);
+    const ep = eg.attributes.position;
+    for (let i = 0; i < ep.count; i += 2) edgeSegs.push([new THREE.Vector3().fromBufferAttribute(ep, i), new THREE.Vector3().fromBufferAttribute(ep, i + 1)]);
+    eg.dispose();
+  }
+  const edgeSpacing = 0.022 / Math.sqrt(Math.min(2.5, look.density));
+  let ne = 0; for (const [a, b] of edgeSegs) ne += Math.max(1, Math.floor(a.distanceTo(b) / edgeSpacing));
+  const total = n + ne;
+  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+  const aA = new Float32Array(total * 4), aB = new Float32Array(total * 3);
+  const sampler = new MeshSurfaceSampler(mesh).build();
+  const base = new THREE.Color(look.color);
+  const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+  const center = new THREE.Vector3(); mesh.geometry.computeBoundingBox(); mesh.geometry.boundingBox.getCenter(center);
+  const write = (i, p, nn, edge) => {
+    pos.set([p.x, p.y, p.z], i * 3); nor.set([nn.x, nn.y, nn.z], i * 3);
+    wp.copy(p).applyMatrix4(mesh.matrixWorld); wn.copy(nn).applyMatrix3(nm).normalize();
+    tmpC.copy(base);
+    let k = look.tex && TEX[look.tex] ? TEX[look.tex](wp, wn, tmpC) : 1;
+    if (edge) k *= 0.72;
+    col.set([tmpC.r * k, tmpC.g * k, tmpC.b * k], i * 3);
+    const L = light(wp, wn);
+    const r = Math.random(), c = Math.random();
+    aA.set([L.sun, L.ao, r, c < SHARES.calm ? 0 : c < SHARES.calm + SHARES.music ? 1 : 2], i * 4);
+    aB.set([look.emissive, zoneOf(wp.x, wp.z), (edge ? 0.55 : 1) / Math.sqrt(look.density)], i * 3);
+  };
+  // even-ish spacing: reject candidates that land too close to an accepted point
+  const ws = new THREE.Vector3(); mesh.getWorldScale(ws);
+  const spacing = 1 / Math.sqrt(perM2 * look.density) / ws.x, rmin = spacing * 0.62, cell = rmin;
+  const grid = new Map(); const key = (x, y, z) => `${x}|${y}|${z}`;
+  const near = (p) => {
+    const cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell), cz = Math.floor(p.z / cell);
+    for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) for (let z = cz - 1; z <= cz + 1; z++) {
+      const l = grid.get(key(x, y, z)); if (l) for (const q of l) if (q.distanceToSquared(p) < rmin * rmin) return true;
+    }
+    return false;
+  };
+  let i = 0, tries = 0;
+  while (i < n && tries < n * 4) {
+    tries++;
+    sampler.sample(tmpP, tmpN);
+    if (tries < n * 3.5 && near(tmpP)) continue;
+    const q = tmpP.clone(), k = key(Math.floor(q.x / cell), Math.floor(q.y / cell), Math.floor(q.z / cell));
+    (grid.get(k) || grid.set(k, []).get(k)).push(q);
+    write(i++, tmpP, tmpN, false);
+  }
+  const filled = i;
+  for (const [a, b] of edgeSegs) {
+    const m = Math.max(1, Math.floor(a.distanceTo(b) / edgeSpacing));
+    const nn = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5).sub(center).normalize();
+    for (let k = 0; k < m; k++) { tmpP.lerpVectors(a, b, (k + Math.random()) / m); write(i++, tmpP, nn, true); }
+  }
+  const used = i; void filled;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, used * 3), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor.subarray(0, used * 3), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col.subarray(0, used * 3), 3));
+  g.setAttribute('aA', new THREE.BufferAttribute(aA.subarray(0, used * 4), 4));
+  g.setAttribute('aB', new THREE.BufferAttribute(aB.subarray(0, used * 3), 3));
+  g.computeBoundingSphere();
+  const pts = new THREE.Points(g, material);
+  pts.frustumCulled = true;
+  pts.userData.count = used;
+  mesh.add(pts);
+  return pts;
+}
+
+export function lightFns(shadowAt, colliders, Hc) {
+  return (p, n) => ({ sun: shadowAt ? shadowAt(p, n) : 1, ao: aoAt(p, colliders, Hc) });
+}

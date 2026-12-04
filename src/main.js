@@ -13,7 +13,7 @@ const resume = $('#gate-resume');
 const mute = $('#mute');
 
 // the 3D side loads while she types
-const appP = import('./app.js');
+const appP = import('./walk/app.js');
 
 lace(card, { dur: 1300 });
 
