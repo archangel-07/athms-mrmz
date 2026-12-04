@@ -149,7 +149,8 @@ function action(ctx, obj, off, label) {
     document.getElementById('app').append(b);
     const place = () => { const p = ctx.project(obj, off); b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`; };
     ctx.setTick(place); place();
-    const go = () => { const r = b.getBoundingClientRect(); ctx.dots.ripple(r.left + r.width / 2, r.top + r.height / 2, 1.2); b.remove(); ctx.setTick(null); ctx.app.onTap = null; res(); };
+    const go = () => { const r = b.getBoundingClientRect(); ctx.dots.ripple(r.left + r.width / 2, r.top + r.height / 2, 1.2); const had = document.activeElement === b; b.remove(); ctx.setTick(null); ctx.app.onTap = null; res();
+      if (had) setTimeout(() => document.querySelector('.sheet .sheet__title, .note button')?.focus({ preventScroll: true }), 150); };
     b.addEventListener('click', go);
     ctx.app.onTap = go; // tapping the scene itself works too
     setTimeout(() => b.focus({ preventScroll: true }), 700);

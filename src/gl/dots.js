@@ -11,7 +11,7 @@ const halftoneFrag = /* glsl */`
   precision highp float;
   uniform sampler2D tA, tB;
   uniform vec2 uRes, uTexA, uTexB;
-  uniform float uCell, uTime, uMotion, uMix, uSweep, uSweepOn, uStyleA, uStyleB, uScatterA, uScatterB, uBeamI, uDust;
+  uniform float uDimB, uCell, uTime, uMotion, uMix, uSweep, uSweepOn, uStyleA, uStyleB, uScatterA, uScatterB, uBeamI, uDust;
   uniform vec4 uRip[4];
   uniform vec4 uBeam[3];
   uniform vec3 uBeamW;
@@ -28,12 +28,12 @@ const halftoneFrag = /* glsl */`
   }
 
   // returns r (cell units), color, alpha; bg comes from style
-  void shade(sampler2D t, vec2 tex, vec2 suv, float style, vec2 cid, float beam,
+  void shade(sampler2D t, vec2 tex, vec2 suv, float style, float dim, vec2 cid, float beam,
              out float r, out vec3 col, out float a, out vec3 bg) {
     vec4 s = texture2D(t, suv);
     float cov = s.a;
     float depth = s.g;
-    float lum = s.r;
+    float lum = s.r * dim;
     int hue = int(floor(s.b * 8.0 + 0.5));
 
     // edges: silhouette or a jump in depth toward a farther neighbor
@@ -65,20 +65,19 @@ const halftoneFrag = /* glsl */`
       colD = mix(colD, uLightCol, beam * 0.7);
     } else {
       float ink = clamp(1.0 - lum, 0.0, 1.0);
-      rD = mix(0.07, 0.62, pow(ink, 1.05)) * dscale * covF;
-      if (hue == 1) rD *= 0.8;
-      if (hue == 1) colD = mix(cMist * 0.97, cPurple, ink * 0.9);
+      rD = (hue == 1 ? mix(0.06, 0.5, pow(ink, 1.1)) : mix(0.22, 0.66, pow(ink, 0.8))) * dscale * covF;
+      if (hue == 1) colD = mix(cLilac, cPurple, min(1.0, ink * 1.1));
       else if (hue == 2) colD = mix(cPeri, cPlum, ink * 0.85);
       else if (hue == 4) colD = mix(cLilac, cBurg, smoothstep(0.05, 0.6, ink));
       else if (hue == 6) colD = mix(cLilac, cRed, smoothstep(0.05, 0.55, ink));
       else if (hue == 8) colD = cGold;
       else colD = ink < 0.5 ? mix(cLilac, cPurple, ink * 2.0) : mix(cPurple, cPlum, (ink - 0.5) * 2.0);
       if (edge > 0.5) {
-        rD = max(rD, 0.4 * dscale * covF);
-        colD = (hue == 4 || hue == 6) ? cBurg : (hue == 8 ? cGold : mix(colD, cPlum, 0.8));
+        rD = max(rD, 0.47 * dscale * covF);
+        colD = (hue == 4 || hue == 6) ? cBurg : (hue == 8 ? cGold : mix(colD, cPlum, 0.92));
       }
-      colD = mix(colD, cMist, depth * 0.45);
-      aD = mix(1.0, 0.7, depth);
+      colD = mix(colD, cMist, depth * 0.22);
+      aD = mix(1.0, 0.85, depth);
       rD *= 1.0 + 0.4 * beam;
       colD = mix(colD, uLightCol, beam * 0.35);
     }
@@ -166,13 +165,13 @@ const halftoneFrag = /* glsl */`
     float r = 0.0, a = 1.0; vec3 col = cPaper, bg = cPaper;
     if (m < 0.999) {
       vec2 sa = suv + (hash2(cid) - 0.5) * uScatterA * 0.4;
-      shade(tA, uTexA, sa, uStyleA, cid, beam, r, col, a, bg);
+      shade(tA, uTexA, sa, uStyleA, 1.0, cid, beam, r, col, a, bg);
       r *= 1.0 - uScatterA * 0.45;
     }
     if (m > 0.001) {
       float r2, a2; vec3 c2, b2;
       vec2 sb = suv + (hash2(cid + 3.3) - 0.5) * uScatterB * 0.4;
-      shade(tB, uTexB, sb, uStyleB, cid, beam, r2, c2, a2, b2);
+      shade(tB, uTexB, sb, uStyleB, uDimB, cid, beam, r2, c2, a2, b2);
       r2 *= 1.0 - uScatterB * 0.45;
       r = mix(r, r2, m); col = mix(col, c2, m); a = mix(a, a2, m); bg = mix(bg, b2, m);
     }
@@ -209,7 +208,7 @@ export class Dots {
       uRes: { value: new THREE.Vector2(1, 1) }, uTexA: { value: new THREE.Vector2() }, uTexB: { value: new THREE.Vector2() },
       uCell: { value: 10 }, uTime: shared.uTime, uMotion: { value: 1 },
       uMix: { value: 0 }, uSweep: { value: 0 }, uSweepOn: { value: 0 },
-      uStyleA: { value: 1 }, uStyleB: { value: 0 }, uScatterA: { value: 0 }, uScatterB: { value: 0 },
+      uDimB: { value: 1 }, uStyleA: { value: 1 }, uStyleB: { value: 0 }, uScatterA: { value: 0 }, uScatterB: { value: 0 },
       uRip: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, -99, 0)) },
       uBeam: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uBeamW: { value: new THREE.Vector3() }, uBeamI: { value: 0 },
       uLightCol: { value: C('#FBF3EE') }, uDust: { value: 0 },

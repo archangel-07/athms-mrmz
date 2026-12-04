@@ -85,7 +85,7 @@ class App {
     this.hubCam.fov = this.portrait ? 46 : 32;
     this.proCam.fov = this.portrait ? 62 : 45;
     this.hubCam.updateProjectionMatrix(); this.proCam.updateProjectionMatrix();
-    this.fitW = this.portrait ? 14 : 35;
+    this.fitW = this.portrait ? 12 : 35;
     this.panMax = this.portrait ? (31 - this.fitW) / 2 : 0;
   }
 
@@ -93,8 +93,8 @@ class App {
     const c = this.hubCam;
     const tv = Math.tan(THREE.MathUtils.degToRad(c.fov / 2));
     const th = tv * c.aspect;
-    const dist = Math.max(this.fitW / (2 * th), (this.portrait ? 12 : 21) / (2 * tv));
-    return { tx: this.pan, ty: this.portrait ? 2.6 : 2.2, tz: -0.6, az: 0, el: this.portrait ? 0.78 : 0.68, dist, ox: 0, oy: this.portrait ? 0.04 : 0.02 };
+    const dist = Math.max(this.fitW / (2 * th), (this.portrait ? 10.5 : 21) / (2 * tv));
+    return { tx: this.pan, ty: this.portrait ? 3.0 : 2.2, tz: -0.9, az: 0, el: this.portrait ? 0.66 : 0.68, dist, ox: 0, oy: this.portrait ? 0.04 : 0.02 };
   }
 
   // ---------------------------------------------------------------- loop
@@ -318,7 +318,7 @@ class App {
     this.mode = 'prologue';
     body.classList.add('is-night');
     const u = this.u;
-    u.uStyleA.value = 1; u.uStyleB.value = 0; u.uMix.value = 0; u.uSweepOn.value = 0; u.uScatterB.value = 0;
+    u.uStyleA.value = 1; u.uStyleB.value = 0; u.uMix.value = 0; u.uSweepOn.value = 0; u.uScatterB.value = 0; u.uDimB.value = 1;
     this.light.i = 0;
     this.medals.hidden = true; this.spotsEl.hidden = true;
     audio.mood('night');
@@ -419,7 +419,7 @@ class App {
   enterHub({ instant = false }) {
     state.set('seenPrologue', true);
     const u = this.u;
-    u.uMix.value = 1; u.uSweepOn.value = 0; u.uStyleB.value = 0; u.uScatterB.value = 0;
+    u.uMix.value = 1; u.uSweepOn.value = 0; u.uStyleB.value = 0; u.uScatterB.value = 0; u.uDimB.value = 1;
     body.classList.remove('is-night');
     if (instant) { this.light.i = 0.75; this.light.col.set('#FBF3EE'); audio.mood('day'); }
     this.tick = null;
@@ -542,6 +542,7 @@ class App {
     gsap.to(this.cam, { ...hv, el: 0.75, dist: hv.dist * 1.25, duration: 4, ease: 'sine.inOut' });
     gsap.to(u.uStyleB, { value: 1, duration: reduced() ? 1 : 2.8, ease: 'sine.inOut' });
     gsap.to(u.uScatterB, { value: 0.18, duration: 3, ease: 'sine.inOut' });
+    gsap.to(u.uDimB, { value: 0.42, duration: 3, ease: 'sine.inOut' });
     await new Promise((r) => setTimeout(r, reduced() ? 900 : 2200));
     const yesBtn = await openLetter();
     // reset: sparkle, dots burst, back to the start with sound still on

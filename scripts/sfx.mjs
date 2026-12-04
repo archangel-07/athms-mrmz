@@ -139,7 +139,7 @@ for (let i = 0; i < out.length; i++) wav.writeInt16LE(Math.max(-32767, Math.min(
 await mkdir('public/a', { recursive: true });
 await mkdir('private', { recursive: true });
 await writeFile('private/sfx.wav', wav);
-execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'private/sfx.wav', '-c:a', 'libopus', '-b:a', '48k', 'public/a/sfx.webm']);
-execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'private/sfx.wav', '-c:a', 'libmp3lame', '-b:a', '64k', 'public/a/sfx.mp3']);
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'private/sfx.wav', '-c:a', 'libopus', '-ac', '1', '-b:a', '28k', 'public/a/sfx.webm']);
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'private/sfx.wav', '-c:a', 'libmp3lame', '-ac', '1', '-b:a', '40k', 'public/a/sfx.mp3']);
 await writeFile('src/audio/sprite.json', JSON.stringify(sprite) + '\n');
 console.log(Object.keys(S).length, 'sounds,', total.toFixed(1), 's');
