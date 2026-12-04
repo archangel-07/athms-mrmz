@@ -1,0 +1,2 @@
+// Hand-drawn little icons (no emoji as icons).
+export const LEMON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(-25 12 12)"><path d="M3.5 12c0-3.6 3.8-6 8.5-6s8.5 2.4 8.5 6-3.8 6-8.5 6-8.5-2.4-8.5-6z" fill="#E9DDF5" stroke="#690017" stroke-width="1.6"/><path d="M2.2 12h1.4M20.4 12h1.4" stroke="#690017" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="10.5" r=".8" fill="#690017"/><circle cx="12.5" cy="9.6" r=".8" fill="#690017"/><circle cx="15.5" cy="11" r=".8" fill="#690017"/></g></svg>';

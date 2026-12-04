@@ -1,0 +1,31 @@
+{
+  "name": "our-first-year",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/archangel-07/athms-mrmz.git"
+  },
+  "bugs": {
+    "url": "https://github.com/archangel-07/athms-mrmz/issues"
+  },
+  "homepage": "https://github.com/archangel-07/athms-mrmz#readme",
+  "dependencies": {
+    "@fontsource/dm-sans": "^5.3.0",
+    "@fontsource/fraunces": "^5.3.0",
+    "@fontsource/gaegu": "^5.3.0",
+    "gsap": "^3.15.1",
+    "howler": "^2.2.4",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6",
+    "vite": "^8.4.1"
+  },
+  "type": "module",
+  "private": true
+}
