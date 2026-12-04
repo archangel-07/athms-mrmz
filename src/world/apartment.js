@@ -118,7 +118,7 @@ export function buildApartment() {
     c1: { obj: 'fangs', label: 'The fangs on the nightstand', tip: 'fangs', off: [0, 0.5, 0], view: { dist: 7, el: 0.38, az: 0.15 } },
     c2: { obj: 'oven', label: 'The oven', tip: 'oven', off: [0, 1.6, 1.2], view: { dist: 11, el: 0.22, az: 0.1, look: [0, 1.2, 0.8] } },
     c3: { obj: 'basket', label: 'The basket and the letterboard at the foot of the bed', tip: 'basket', off: [-0.9, 0.7, 0], view: { dist: 9, el: 0.42, az: -0.05, look: [-1.0, 0.5, 0] } },
-    c4: { obj: 'mei', label: 'Spider-Man and Mei on the bed', tip: 'Spidey + Mei', off: [-1.0, 1.0, 0], view: { dist: 9, el: 0.3, az: 0.05, look: [-1.0, 1.0, 0] } },
+    c4: { obj: 'mei', label: 'Spider-Man and the Red Panda on the bed', tip: 'Spidey + Red Panda', off: [-1.0, 1.0, 0], view: { dist: 9, el: 0.3, az: 0.05, look: [-1.0, 1.0, 0] } },
     c5: { obj: 'tub', label: 'The tub with the frosted shower curtain', tip: 'the tub', off: [-0.3, 3.6, 1.2], view: { dist: 15, el: 0.28, az: -0.12, look: [-0.3, 3.0, 0.5] } },
     c6: { obj: 'clock', label: 'The wall clock', tip: 'clock', off: [0, 0, 0.2], view: { dist: 8, el: 0.1, az: 0.05 } },
     c7: { obj: 'mirror', label: 'The ring light mirror', tip: 'mirror', off: [0, 2.0, 0], view: { dist: 7, el: 0.16, az: 0.2, look: [0, 2.0, 0] }, locked: true },

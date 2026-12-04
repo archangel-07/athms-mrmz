@@ -35,26 +35,28 @@ export function nightstand() {
   return g;
 }
 
-// Plastic vampire fangs: red gum arch, white teeth, two long canines, one chipped.
+// Costume fang set: one piece of white plastic (arch, teeth, two equal fangs).
+// One fang is the one that came off: it loosens and drops in chapter 1.
 export function fangs() {
   const g = new THREE.Group();
-  const gum = mesh(new THREE.TorusGeometry(0.5, 0.1, 10, 24, Math.PI), mat(0.45, 'red'), 0, 0, 0, g);
-  gum.rotation.x = Math.PI / 2; gum.scale.set(1, 0.85, 1);
-  const tooth = mat(0.7);
-  for (let i = 0; i <= 8; i++) {
-    const a = (i / 8) * Math.PI;
-    if (i === 2 || i === 6) continue;
-    const t = mesh(rbox(0.16, 0.26, 0.12, 0.04), tooth, Math.cos(a) * 0.5, -0.17, Math.sin(a) * 0.42, g);
+  const plastic = mat(0.66), tooth = mat(0.86);
+  const arch = mesh(new THREE.TorusGeometry(0.5, 0.085, 10, 28, Math.PI), plastic, 0, 0, 0, g);
+  arch.rotation.x = Math.PI / 2; arch.scale.set(1, 0.85, 1);
+  for (let i = 0; i <= 10; i++) {
+    const a = (i / 10) * Math.PI;
+    if (i === 2 || i === 8) continue;
+    const t = mesh(rbox(0.13, 0.22, 0.1, 0.035), tooth, Math.cos(a) * 0.5, -0.15, Math.sin(a) * 0.42, g);
     t.rotation.y = -a + Math.PI / 2;
   }
-  const canine = (i, len) => {
-    const a = (i / 8) * Math.PI;
+  const fang = (i) => {
+    const a = (i / 10) * Math.PI;
     const p = new THREE.Group(); p.position.set(Math.cos(a) * 0.5, -0.08, Math.sin(a) * 0.42); g.add(p);
-    const c = mesh(new THREE.ConeGeometry(0.11, len, 12), tooth, 0, -len / 2 - 0.02, 0, p); c.rotation.x = Math.PI;
+    mesh(cyl(0.085, 0.085, 0.12, 10), tooth, 0, -0.06, 0, p);
+    const c = mesh(new THREE.ConeGeometry(0.085, 0.36, 12), tooth, 0, -0.3, 0, p); c.rotation.x = Math.PI;
     return p;
   };
-  canine(2, 0.62);
-  const chip = canine(6, 0.3); // the one that came off
+  fang(2);
+  const chip = fang(8); // the one that came off
   g.rotation.x = -0.85;
   const root = group(g);
   root.userData = { chip, inner: g };
@@ -84,41 +86,62 @@ export function ringMirror() {
   return g;
 }
 
+// Photobooth board: every real strip is pinned here. The strip photos themselves are
+// drawn as true-color HTML overlays mapped onto these quads (photos are never dots).
+export const BOOTH_STRIPS = [
+  ['strip_ican', 196 / 538], ['strip_pink', 172 / 504], ['strip_chii', 168 / 510], ['strip_photoism', 164 / 506],
+  ['strip_bwcheck', 165 / 505], ['strip_boots', 180 / 553], ['strip_owl', 182 / 536], ['strip_sepia', 146 / 716],
+];
 export function corkBoard() {
   const g = new THREE.Group();
   mesh(rbox(3.4, 2.3, 0.14, 0.05), mat(0.45), 0, 0, 0, g); // frame
   mesh(rbox(3.1, 2.0, 0.1, 0.02), mat(0.66), 0, 0, 0.04, g); // cork
   const strips = [];
-  const xs = [-1.2, -0.6, 0.0, 0.6, 1.2];
-  xs.forEach((x, i) => {
-    const s = new THREE.Group(); s.position.set(x, 0.05 + (i % 2 ? -0.1 : 0.1), 0.12); g.add(s);
-    mesh(rbox(0.38, 1.4, 0.03, 0.01), mat(i % 2 ? 0.88 : 0.35, i === 0 ? 'red' : 'neutral'), 0, -0.6, 0, s);
-    mesh(sph(0.06, 8, 6), mat(0.5, 'red'), 0, 0.02, 0.04, s);
-    s.rotation.z = (i - 2) * 0.05;
+  const H = 1.0, gap = 0.055;
+  const total = BOOTH_STRIPS.reduce((a, [, r]) => a + r * H, 0) + gap * (BOOTH_STRIPS.length - 1);
+  let x = -total / 2;
+  BOOTH_STRIPS.forEach(([key, r], i) => {
+    const w = r * H;
+    const s = new THREE.Group(); s.position.set(x + w / 2, 0.5 + (i % 2 ? -0.09 : 0.07) + (i === 7 ? 0.1 : 0), 0.12); g.add(s);
+    mesh(rbox(w, H, 0.02, 0.005), mat(0.8), 0, -H / 2 - 0.02, 0, s);
+    mesh(sph(0.045, 8, 6), mat(0.5, 'red'), 0, 0.0, 0.04, s);
+    s.rotation.z = ((i * 37) % 7 - 3) * 0.018;
+    s.userData = { key, w, h: H };
     strips.push(s);
+    x += w + gap;
   });
   g.userData.strips = strips;
   return g;
 }
 
-// Mei: Squishmallow-round red panda. Orange-red top, darker bottom, cream ears and cheeks.
+// Red Panda: Squishmallow-style egg, taller than wide and narrower at the top.
+// Orange-red top, darker lower half, cream ears and cheeks.
+function eggHalf(R, H, a0, a1, segs = 30) {
+  const pts = [];
+  for (let i = 0; i <= 14; i++) {
+    const phi = a0 + (a1 - a0) * (i / 14);
+    const y = -Math.cos(phi) * H;
+    pts.push(new THREE.Vector2(Math.max(0.001, Math.sin(phi) * R * (1 - 0.17 * (y / H))), y));
+  }
+  return new THREE.LatheGeometry(pts, segs);
+}
 export function mei() {
   const g = new THREE.Group();
-  const top = mesh(new THREE.SphereGeometry(0.95, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56), mat(0.62, 'red'), 0, 0, 0, g);
-  const bot = mesh(new THREE.SphereGeometry(0.95, 28, 12, 0, Math.PI * 2, Math.PI * 0.56, Math.PI * 0.44), mat(0.33, 'burgundy'), 0, 0, 0, g);
-  g.children.forEach((c) => c.scale.set(1, 0.92, 0.9));
+  const R = 0.86, H = 1.12, split = Math.PI * 0.46;
+  const bot = mesh(eggHalf(R, H, 0, split), mat(0.33, 'burgundy'), 0, 0, 0, g);
+  const top = mesh(eggHalf(R, H, split, Math.PI), mat(0.62, 'red'), 0, 0, 0, g);
   const cream = mat(0.96, 'cream');
   for (const s of [-1, 1]) {
-    const ear = mesh(new THREE.ConeGeometry(0.28, 0.42, 4), mat(0.55, 'red'), s * 0.52, 0.78, 0, g);
-    ear.rotation.z = -s * 0.45; ear.rotation.y = Math.PI / 4;
-    const inner = mesh(new THREE.ConeGeometry(0.17, 0.26, 4), cream, s * 0.5, 0.76, 0.07, g);
-    inner.rotation.z = -s * 0.45; inner.rotation.y = Math.PI / 4;
-    const cheek = mesh(sph(0.2, 12, 8), cream, s * 0.42, 0.12, 0.72, g); cheek.scale.set(1.1, 1.35, 0.45);
-    mesh(sph(0.065, 8, 6), mat(0.08), s * 0.24, 0.3, 0.8, g); // eyes
+    const ear = mesh(new THREE.ConeGeometry(0.24, 0.38, 4), mat(0.55, 'red'), s * 0.4, 1.02, 0, g);
+    ear.rotation.z = -s * 0.38; ear.rotation.y = Math.PI / 4;
+    const inner = mesh(new THREE.ConeGeometry(0.14, 0.24, 4), cream, s * 0.38, 1.0, 0.07, g);
+    inner.rotation.z = -s * 0.38; inner.rotation.y = Math.PI / 4;
+    const cheek = mesh(sph(0.19, 12, 8), cream, s * 0.38, 0.22, 0.7, g); cheek.scale.set(1.1, 1.35, 0.45);
+    mesh(sph(0.06, 8, 6), mat(0.08), s * 0.22, 0.44, 0.71, g); // eyes
   }
-  const muzzle = mesh(sph(0.2, 12, 8), cream, 0, 0.06, 0.82, g); muzzle.scale.set(1.2, 0.85, 0.6);
-  mesh(sph(0.06, 8, 6), mat(0.1), 0, 0.1, 0.94, g);
-  g.position.y = 0.88;
+  const muzzle = mesh(sph(0.19, 12, 8), cream, 0, 0.18, 0.79, g); muzzle.scale.set(1.2, 0.85, 0.6);
+  mesh(sph(0.055, 8, 6), mat(0.1), 0, 0.22, 0.9, g);
+  g.position.y = H * 0.96;
   const root = group(g);
   root.userData = { body: g, top, bot };
   return root;
@@ -133,6 +156,9 @@ export function spidey() {
   for (const s of [-1, 1]) {
     const eye = mesh(sph(0.22, 12, 8), mat(0.98, 'cream'), s * 0.27, 1.98, 0.55, g); eye.scale.set(1, 1.35, 0.4); eye.rotation.z = s * 0.5;
     const arm = mesh(new THREE.CapsuleGeometry(0.16, 0.35, 4, 8), mat(0.5, 'red'), s * 0.62, 1.3, 0.05, g); arm.rotation.z = s * -0.9;
+    // legs, sitting: thighs forward, red boots at the ends
+    const leg = mesh(new THREE.CapsuleGeometry(0.17, 0.42, 4, 10), mat(0.38, 'peri'), s * 0.27, 0.3, 0.42, g); leg.rotation.x = Math.PI / 2 - 0.15; leg.rotation.z = s * 0.12;
+    mesh(sph(0.19, 10, 8), mat(0.5, 'red'), s * 0.31, 0.24, 0.82, g).scale.set(1, 0.9, 1.15);
   }
   const root = group(g);
   root.userData = { body: g };

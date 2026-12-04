@@ -22,5 +22,5 @@ export const ambient = {
 
 // Per-sound volume trims for the SFX sprite.
 export const sfxVolume = {
-  default: 0.7, sparkle: 0.6, giggle: 0.8, carhum: 0.6, pad: 0.6, hum: 0.5, whoosh: 0.55, tap: 0.45, boi: 0.75,
+  default: 0.7, sparkle: 0.6, tick: 0.6, pluck: 0.5, pad: 0.6, hum: 0.5, whoosh: 0.55, tap: 0.45,
 };

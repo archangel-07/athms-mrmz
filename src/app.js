@@ -7,12 +7,14 @@ import { buildPrologue } from './world/prologue.js';
 import { state, ALL, CHAPTERS, LITTLE } from './lib/state.js';
 import * as audio from './audio/audio.js';
 import { reduced } from './lib/motion.js';
-import { sparkle, stamp, reveal } from './lib/fx.js';
+import { sparkle, lemonNote, reveal } from './lib/fx.js';
 import { prologue as BEATS, ui, lemons as LEMON, chapters as CH, little as LT } from './content/copy.js';
 import { openTextView } from './ui/textview.js';
 import { runChapter, runLittle } from './ui/chapters.js';
 import { openLetter } from './ui/letter.js';
 import { LEMON_SVG } from './ui/icons.js';
+import { lace } from './lib/lace.js';
+import * as media from './lib/media.js';
 
 const $ = (s) => document.querySelector(s);
 const body = document.body;
@@ -130,6 +132,7 @@ class App {
 
     this.updateLight(t);
     if (this.mode === 'hub') this.placeSpots(t);
+    this.placeBooth();
     if (this.mode === 'prologue') this.placeProLemon();
     this.tick?.(t, dt);
     this.chTick?.(t, dt);
@@ -212,6 +215,15 @@ class App {
   // ---------------------------------------------------------------- ui shell
   ui() {
     const app = $('#app');
+    // the real photobooth strips, mapped onto the board (true color, never dots)
+    this.booth = document.createElement('div'); this.booth.className = 'booth'; this.booth.setAttribute('aria-hidden', 'true');
+    this.boothImgs = this.apt.objs.cork.userData.strips.map((s) => {
+      const img = document.createElement('img'); img.alt = ''; img.decoding = 'async';
+      img.style.width = '100px'; img.style.height = `${(100 * s.userData.h / s.userData.w).toFixed(1)}px`; img.style.visibility = 'hidden';
+      media.url(s.userData.key).then((u) => { img.src = u; img.style.visibility = ''; }).catch(() => {});
+      this.booth.append(img); return img;
+    });
+    app.prepend(this.booth);
     // medallions
     const medals = document.createElement('nav');
     medals.className = 'medals'; medals.hidden = true; medals.setAttribute('aria-label', ui.medalsLabel);
@@ -295,6 +307,24 @@ class App {
     this.pulseIds = Object.keys(this.spotBtns).filter((id) => !s.done.includes(id) && (id !== 'c7' || state.mirrorOpen()));
   }
 
+  placeBooth() {
+    if (!this.booth) return;
+    const show = this.mode !== 'prologue' && this.mode !== 'boot' && (this.u.uMix.value > 0.5 && this.u.uSweepOn.value < 0.5);
+    const op = show ? Math.max(0, 1 - this.u.uStyleB.value * 1.6) * (1 - this.u.uScatterB.value) : 0;
+    this.booth.style.opacity = op.toFixed(2);
+    if (op <= 0) return;
+    const v = new THREE.Vector3(), w = innerWidth, h = innerHeight, cam = this.hubCam;
+    const P = (o, x, y) => { v.set(x, y, 0); o.localToWorld(v); v.project(cam); return [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h]; };
+    this.apt.objs.cork.userData.strips.forEach((s, i) => {
+      const { w: sw, h: sh } = s.userData, z = 0.015;
+      const tl = P(s, -sw / 2, -0.02), tr = P(s, sw / 2, -0.02), bl = P(s, -sw / 2, -sh - 0.02);
+      const W = 100, H = 100 * sh / sw;
+      const img = this.boothImgs[i];
+      img.style.transform = `matrix(${((tr[0] - tl[0]) / W).toFixed(4)},${((tr[1] - tl[1]) / W).toFixed(4)},${((bl[0] - tl[0]) / H).toFixed(4)},${((bl[1] - tl[1]) / H).toFixed(4)},${tl[0].toFixed(1)},${tl[1].toFixed(1)})`;
+      void z;
+    });
+  }
+
   placeSpots(t) {
     const pulse = reduced() ? 0.5 : 0.5 + 0.5 * Math.sin(t * 2.4);
     for (const [id, b] of Object.entries(this.spotBtns)) {
@@ -376,6 +406,7 @@ class App {
       audio.play('tap');
       if (i >= BEATS.length) { busy = true; cleanup(); this.dawn(); return; }
       busy = true; setTimeout(() => { busy = false; }, 650);
+      if (i === 0) { box.classList.add('is-on'); lace(box, { dur: 900 }); }
       reveal(txt, BEATS[i], { chunk: 3, gap: 0.2 });
       beatAnims[i]();
       next.textContent = ui.next;
@@ -519,11 +550,11 @@ class App {
 
   lemon(id, x, y) {
     if (!state.addLemon(id)) return;
-    audio.play('boi');
+    audio.play('pluck');
     sparkle(x, y, 5, 34);
     this.dots.ripple(x, y, 0.8);
     const all = LEMON.ids.every((l) => state.hasLemon(l));
-    stamp(LEMON.stamp, all ? LEMON.all : LEMON.found);
+    lemonNote(all ? `${LEMON.found} ${LEMON.all}` : LEMON.found);
     this.refresh();
   }
 

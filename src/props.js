@@ -28,11 +28,11 @@ function show(name) {
     const box = new THREE.Box3().setFromObject(o); const s = box.getSize(new THREE.Vector3());
     box.getCenter(target); dist = Math.max(s.x, s.y, s.z) * 2.6 + 1; el = 0.3; az = 0.5;
   }
-  [...bar.children].forEach((b) => b.setAttribute('aria-pressed', b.textContent === name));
+  [...bar.children].forEach((b) => b.setAttribute('aria-pressed', b.dataset.n === name));
   history.replaceState(null, '', `?p=${name}`);
 }
 for (const n of names) {
-  const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.onclick = () => show(n); bar.append(b);
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = n === 'mei' ? 'Red Panda' : n; b.dataset.n = n; b.onclick = () => show(n); bar.append(b);
 }
 document.getElementById('night').onclick = () => { dots.u.uStyleA.value = dots.u.uStyleA.value ? 0 : 1; document.body.style.background = dots.u.uStyleA.value ? '#210B2C' : '#FBF3EE'; };
 let dens = [1, 1.35, 0.75], di = 0;

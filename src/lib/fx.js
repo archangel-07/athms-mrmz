@@ -1,4 +1,4 @@
-// Sparkles (only ever as an answer to something she did), stamps, text reveals.
+// Sparkles (only ever as an answer to something she did), the lemon note, text reveals.
 import gsap from 'gsap';
 import { reduced } from './motion.js';
 
@@ -29,18 +29,15 @@ export function sparkleAt(el, n, spread) {
   sparkle(r.left + r.width / 2, r.top + r.height / 2, n, spread);
 }
 
-export function stamp(text, line) {
-  const st = document.createElement('div'); st.className = 'stamp'; st.textContent = text; st.setAttribute('role', 'status');
-  document.body.append(st);
-  const ln = line ? Object.assign(document.createElement('div'), { className: 'lemon-line', textContent: line }) : null;
-  if (ln) document.body.append(ln);
-  const tl = gsap.timeline({ onComplete: () => { st.remove(); ln?.remove(); } });
-  if (reduced()) tl.fromTo([st, ln].filter(Boolean), { opacity: 0 }, { opacity: 1, duration: 0.2 }).to([st, ln].filter(Boolean), { opacity: 0, duration: 0.4, delay: 1.8 });
-  else {
-    tl.fromTo(st, { scale: 2.2, opacity: 0, rotate: -18 }, { scale: 1, opacity: 1, rotate: -8, duration: 0.32, ease: 'back.out(2.2)' });
-    if (ln) tl.fromTo(ln, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.4 }, 0.25);
-    tl.to([st, ln].filter(Boolean), { opacity: 0, y: -10, duration: 0.45, ease: 'power2.in' }, 2.1);
-  }
+// A small note when she finds a lemon. Quiet: no stamp, no fanfare.
+export function lemonNote(text) {
+  document.querySelector('.lemon-line')?.remove();
+  const ln = Object.assign(document.createElement('div'), { className: 'lemon-line', textContent: text });
+  ln.setAttribute('role', 'status');
+  document.body.append(ln);
+  gsap.timeline({ onComplete: () => ln.remove() })
+    .fromTo(ln, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: reduced() ? 0.2 : 0.45 })
+    .to(ln, { opacity: 0, y: reduced() ? 0 : -8, duration: 0.5, ease: 'power2.in' }, 3.2);
 }
 
 // Soft dot-dissolve: a few words at a time resolve from a dot mask.

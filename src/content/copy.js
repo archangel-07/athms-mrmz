@@ -43,7 +43,7 @@ export const chapters = {
     n: 5, title: 'Tub',
     text: "We said we'd be quick. We were not quick. Somewhere between a hypothetical and a silly joke, we laughed so hard neither of us could breathe.",
     photos: [],
-    whatifs: ['what if...', 'okay but what if', 'hypothetically', 'no wait, what if'], // [mine]
+    whatifs: ['What if...', 'Omg imagine..', 'HAHA', "Stopppp I can't breathe!", '*giggling*', 'Remember that time...'],
   },
   c6: {
     n: 6, title: 'Clock',
@@ -66,10 +66,10 @@ export const chapters = {
 
 export const little = {
   a: { title: 'Bink bottle', text: 'Iced brown sugar oatmilk shaken espresso, one pump of white mocha :D' },
-  b: { title: 'Lego tulips', text: "Tulips that never need water. Still blooming on this desk.", mine: true, // [mine]
+  b: { title: 'Lego tulips', text: "Tulips that bloom forever and never need water. Cool, right?",
     photos: [{ key: 'tulips', alt: 'A vase of Lego tulips in pink, red, yellow, orange and purple next to a laptop playing music.' }] },
   c: { title: 'Gaming desk', text: "Cyberpunk, It Takes Two, Black Clover, and most of the movies we've watched. All from here." },
-  d: { title: 'Photobooth board', text: 'We always say we\'ll do one normal pose. We never do.', mine: true, // [mine]
+  d: { title: 'Photobooth board', text: "Okay, we'll do this pose, and then this one... and of course we have to do the finger heart hehehe <3",
     strips: [
       { key: 'strip_pink', alt: 'Color photobooth strip on pink gingham: four poses, one with a kiss on the cheek and one with a finger heart.' },
       { key: 'strip_chii', alt: 'Pink photobooth strip with cartoon stickers: four poses including a kiss and a hand heart.' },
@@ -88,9 +88,8 @@ export const little = {
 };
 
 export const lemons = {
-  found: 'A lem(on)... 👀',
+  found: 'A Lem(on)... hehehe 👀',
   all: "You found every lemon. That's the whole joke, and you got it.",
-  stamp: 'BOIIII!!',
   ids: ['prologue', 'hub', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'],
 };
 
@@ -99,8 +98,8 @@ export const ui = { // [mine], all of it
   tapHint: 'tap anywhere',
   hubHint: 'Tap anything with a little dot on it.',
   hubHintPan: 'Tap anything with a little dot on it. Drag sideways to see the rest of the place.',
-  mirrorLocked: 'Not yet. The mirror opens after everything else.',
-  mirrorOpen: 'The mirror just woke up.',
+  mirrorLocked: 'Hey! Check out everything else before coming back here my love!',
+  mirrorOpen: "Omg, I think something's up with the mirror. Check ittt!",
   back: 'Back to the apartment',
   littleBack: 'Okay',
   keepGoing: 'Keep going',

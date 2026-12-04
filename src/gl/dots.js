@@ -157,7 +157,8 @@ const halftoneFrag = /* glsl */`
     float m = uMix;
     float front = 0.0;
     if (uSweepOn > 0.5) {
-      float c = dot(center / uRes, vec2(0.62, 0.38)) + (vnoise(cid * 0.09) - 0.5) * 0.07;
+      // vertical wipe, bottom to top, with a soft noisy edge
+      float c = center.y / uRes.y + (vnoise(cid * 0.09 + vec2(0.0, uTime * 0.2)) - 0.5) * 0.08 + (vnoise(cid * 0.025) - 0.5) * 0.05;
       m = 1.0 - smoothstep(uSweep - 0.045, uSweep + 0.045, c);
       front = exp(-pow((c - uSweep) / 0.07, 2.0));
     }

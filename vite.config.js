@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 
 export default defineConfig({
-  base: '/athms-mrmz/',
+  base: process.env.SITE_BASE || '/athms-mrmz/',
   build: {
     target: 'es2020',
     assetsInlineLimit: 0,

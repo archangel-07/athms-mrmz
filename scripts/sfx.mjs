@@ -71,23 +71,16 @@ S.drip = (() => {
   const d = Math.floor(0.11 * SR); for (let i = d; i < b.length; i++) b[i] += b[i - d] * 0.35;
   return normalize(b, 0.5);
 })();
-S.giggle = (() => {
-  // voiced "ha ha ha" through two formants, then heavy low-pass: laughing behind a curtain
-  const b = buf(1.6); const f1 = biquad('band', 800, 5), f2 = biquad('band', 1250, 6), lp = biquad('lp', 900);
-  let ph = 0;
-  add(b, 0, (t) => {
-    const syl = (t * 6.2) % 1, burst = Math.sin(Math.PI * Math.min(1, syl / 0.6)) * (syl < 0.6 ? 1 : 0);
-    const f0 = 260 + 70 * Math.sin(TAU * 0.6 * t) - 40 * t + 25 * (1 - syl);
-    ph += f0 / SR; const pulse = (ph % 1) < 0.08 ? 1 : 0;
-    const src = pulse + noise() * 0.15;
-    return lp(f1(src) + 0.6 * f2(src)) * burst * Math.min(1, (1.6 - t) / 0.4);
-  }, 1.6);
-  return normalize(b, 0.4);
-})();
-S.carhum = (() => {
-  const b = buf(3.2); const lp = biquad('lp', 260);
-  add(b, 0, (t) => { const f = 52 + 2 * Math.sin(TAU * 0.4 * t); return lp(((f * t) % 1) * 2 - 1 + noise() * 0.3) * Math.min(1, t / 0.8) * Math.min(1, (3.2 - t) / 1); }, 3.2);
-  return normalize(b, 0.4);
+S.tick = (() => {
+  // wall clock: a bright escapement "tick" and a lower "tock", with a little wooden case resonance
+  const b = buf(1.25);
+  const hit = (st, f, a) => {
+    const bp = biquad('band', f, 6), body = biquad('band', f * 0.32, 9);
+    add(b, st, (t) => { const n = noise() * Math.exp(-t * 900); return (bp(n) * 1.0 + body(n) * 1.6) * a + Math.sin(TAU * f * 0.5 * t) * Math.exp(-t * 260) * a * 0.15; }, 0.08);
+  };
+  for (let k = 0, t = 0.02; t < 1.1; k++, t += 0.25 + (rnd() - 0.5) * 0.012) hit(t, k % 2 ? 2300 : 3100, k % 2 ? 0.8 : 1);
+  const d = Math.floor(0.017 * SR); for (let i = d; i < b.length; i++) b[i] += b[i - d] * 0.22; // small case echo
+  return normalize(b, 0.5);
 })();
 S.pad = (() => {
   const b = buf(3.4);
@@ -109,11 +102,11 @@ S.keys = (() => {
   return normalize(b, 0.45);
 })();
 S.shutter = (() => { const b = buf(0.4); const f = biquad('band', 2600, 2); add(b, 0, (t) => f(noise()) * Math.exp(-t * 250), 0.04); add(b, 0.13, (t) => f(noise()) * Math.exp(-t * 180), 0.05); add(b, 0.02, (t) => Math.sin(TAU * 900 * t) * 0.08, 0.1); return normalize(b, 0.5); })();
-S.boi = (() => {
-  // a springy "boiiii": doorstop twang with wide vibrato
-  const b = buf(0.9); let ph = 0;
-  add(b, 0, (t) => { const f = 230 + 40 * t + 45 * Math.sin(TAU * 18 * t) * Math.exp(-t * 2); ph += f / SR; return (Math.sin(TAU * ph) + 0.4 * Math.sin(TAU * 2 * ph)) * Math.exp(-t * 3.2) * Math.min(1, t / 0.005); }, 0.9);
-  return normalize(b, 0.5);
+S.pluck = (() => {
+  // soft plucked string (Karplus-Strong), for finding a lemon
+  const b = buf(1.0); const f = 784, n = Math.round(SR / f); const ring = new Float32Array(n).map(() => noise() * 0.5);
+  let k = 0; add(b, 0, (t) => { const i = k % n, j = (k + 1) % n; const v = ring[i]; ring[i] = (ring[i] + ring[j]) * 0.4985; k++; return v * Math.min(1, t / 0.002); }, 1.0);
+  return normalize(b, 0.4);
 })();
 S.whoosh = (() => { const b = buf(2.2); const f = biquad('band', 300, 1.2); add(b, 0, (t) => { f.set(200 + 1600 * Math.sin(Math.PI * t / 2.2)); return f(noise()) * Math.sin(Math.PI * t / 2.2) ** 2; }, 2.2); return normalize(b, 0.3); })();
 S.burst = (() => { const b = buf(1.8); const f = biquad('lp', 1200); add(b, 0, (t) => f(noise()) * Math.exp(-t * 6), 0.8); for (let i = 0; i < 18; i++) bell(b, 0.05 + rnd() * 0.8, 2000 + rnd() * 3500, 0.4, 0.07, 0.2); return normalize(b, 0.5); })();

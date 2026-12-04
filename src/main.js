@@ -15,7 +15,7 @@ const mute = $('#mute');
 // the 3D side loads while she types
 const appP = import('./app.js');
 
-lace(card, { inset: 6, scallop: 20, amp: 4, dur: 1300 });
+lace(card, { dur: 1300 });
 
 function syncMute() {
   const m = isMuted();

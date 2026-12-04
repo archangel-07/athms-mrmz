@@ -18,7 +18,7 @@ export function openLetter() {
     const box = wrap.querySelector('.letter__lines');
     const yes = wrap.querySelector('.letter__yes');
     const cr = wrap.querySelector('.credits'); cr.style.opacity = 0;
-    lace(page, { night: true, inset: 8, scallop: 22, amp: 4, dur: 1600 });
+    lace(page, { night: true, dur: 1600 });
     const lines = letterLines();
     const ps = lines.map((l) => {
       const p = document.createElement('p'); p.textContent = l;

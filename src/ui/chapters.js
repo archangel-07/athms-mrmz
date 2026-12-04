@@ -51,7 +51,7 @@ function makeSheet(id, { action = ui.back } = {}) {
   }
   requestAnimationFrame(() => {
     el.classList.add('is-open');
-    lace(el, { inset: 10, scallop: 18, amp: 3.5, dur: 1000 });
+    lace(el, { dur: 1000 });
   });
   const done = new Promise((res) => {
     const finish = () => { removeEventListener('keydown', onKey); el.classList.remove('is-open'); setTimeout(() => el.remove(), 650); res(); };
@@ -170,6 +170,7 @@ export async function runChapter(id, ctx) {
 const SCRIPTS = {
   async c1(ctx) { // fangs: pick up, chipped tooth wobbles, dots burst, photos resolve
     const f = ctx.objs.fangs;
+    f.userData.restoreChip?.();
     const s = makeSheet('c1');
     const g = gallery(s.stage, CH.c1.photos);
     await action(ctx, f, [0, 0.3, 0], 'pick them up');
@@ -177,9 +178,31 @@ const SCRIPTS = {
     const home = { y: f.position.y, ry: f.rotation.y };
     gsap.to(f.position, { y: f.position.y + 0.9, duration: D(0.8), ease: 'back.out(1.6)' });
     gsap.to(f.rotation, { y: 0, duration: D(0.8), ease: 'power2.out' });
-    const chip = f.userData.chip;
-    gsap.fromTo(chip.rotation, { z: 0 }, { z: 0.35, duration: 0.12, yoyo: true, repeat: reduced() ? 1 : 9, ease: 'sine.inOut', delay: 0.6 });
-    await wait(D(1.6));
+    // shake: the loose fang wobbles more each time, then lets go and drops onto the nightstand
+    const { chip, inner } = f.userData;
+    const home0 = { p: chip.position.clone(), r: chip.rotation.clone() };
+    const shake = gsap.timeline({ delay: D(0.7) });
+    shake.to(f.rotation, { z: 0.12, duration: 0.07, yoyo: true, repeat: reduced() ? 1 : 7, ease: 'sine.inOut' }, 0);
+    shake.to(chip.rotation, { z: 0.15, duration: 0.07, yoyo: true, repeat: 3, ease: 'sine.inOut' }, 0);
+    shake.to(chip.rotation, { z: 0.45, duration: 0.07, yoyo: true, repeat: 3, ease: 'sine.inOut' }, 0.28);
+    shake.add(() => audio.play('click', { volume: 0.5, rate: 1.3 }), 0.5);
+    await wait(D(0.7) + 0.6);
+    f.rotation.z = 0;
+    const root = ctx.apt.root;
+    root.attach(chip); // keep where it is in the world, then fall freely
+    const floor = 2.16; // nightstand top
+    const drop = chip.position.y - floor;
+    audio.play('thump', { delay: Math.sqrt(drop / 9.8) * 0.9, volume: 0.35, rate: 1.6 });
+    const fall = gsap.timeline();
+    fall.to(chip.position, { y: floor, duration: Math.max(0.3, Math.sqrt(2 * drop / 9.8) * 0.9), ease: 'power2.in' })
+      .to(chip.position, { y: floor + 0.18, duration: 0.14, ease: 'power2.out' })
+      .to(chip.position, { y: floor, duration: 0.14, ease: 'power2.in' })
+      .to(chip.position, { y: floor + 0.05, duration: 0.07, ease: 'power1.out' })
+      .to(chip.position, { y: floor, duration: 0.07, ease: 'power1.in' });
+    gsap.to(chip.position, { x: chip.position.x + 0.35, z: chip.position.z + 0.25, duration: fall.duration(), ease: 'power1.out' });
+    gsap.to(chip.rotation, { x: Math.PI / 2, z: 1.2, duration: fall.duration() * 0.6, ease: 'power1.in' });
+    f.userData.restoreChip = () => { gsap.killTweensOf([chip.position, chip.rotation]); inner.add(chip); chip.position.copy(home0.p); chip.rotation.copy(home0.r); };
+    await wait(D(1.0));
     const p = burstAt(ctx, f, [0, 0, 0], 1.4); scatterPulse(ctx, 0.3);
     audio.play('sparkle', { volume: 0.4 }); sparkle(p.x, p.y, 5, 40);
     s.text();
@@ -189,6 +212,7 @@ const SCRIPTS = {
     await s.done;
     gsap.to(f.position, { y: home.y, duration: 0.6, ease: 'power2.inOut' });
     gsap.to(f.rotation, { y: home.ry, duration: 0.6 });
+    // the fang stays on the nightstand; it goes back next time the chapter opens
   },
 
   async c2(ctx) { // oven: door opens, steam rises as dots, the brownie is presented
@@ -296,10 +320,9 @@ const SCRIPTS = {
     const s = makeSheet('c5');
     await action(ctx, curtain, [0, 0.4, 0.2], 'tap the curtain');
     audio.play('drip');
-    gsap.to(silMat.uniforms.uOpacity, { value: 1, duration: D(0.9) });
+    gsap.to(silMat.uniforms.uOpacity, { value: 0.35, duration: D(0.9) });
     gsap.fromTo(curtain.rotation, { y: 0 }, { y: 0.04, duration: 0.3, yoyo: true, repeat: 1 });
     await wait(D(0.8));
-    audio.play('giggle'); audio.play('giggle', { delay: 1.5, rate: 1.08 });
     if (!reduced()) sil.forEach((p, i) => {
       gsap.to(p.position, { y: p.position.y + 0.12, duration: 0.09, yoyo: true, repeat: 30, ease: 'sine.inOut', delay: i * 0.05 });
       gsap.to(p.rotation, { z: 0.08 * (i ? 1 : -1), duration: 0.16, yoyo: true, repeat: 16, ease: 'sine.inOut' });
@@ -313,13 +336,13 @@ const SCRIPTS = {
     }, reduced() ? 2000 : 420);
     // floating "what if" cards
     CH.c5.whatifs.forEach((w, i) => setTimeout(() => {
-      const p = ctx.project(t, [-1.5 + i * 1.1, 4.2, 1.5]);
+      const p = ctx.project(t, [-2.0 + i * 0.8, 4.0 + (i % 2) * 0.7, 1.5]);
       const card = document.createElement('div'); card.className = 'whatif'; card.textContent = w; card.setAttribute('aria-hidden', 'true');
-      card.style.left = `${p.x}px`; card.style.top = `${p.y}px`;
+      card.style.left = `${Math.min(innerWidth - 80, Math.max(80, p.x))}px`; card.style.top = `${Math.max(90, p.y)}px`;
       document.getElementById('fx').append(card);
       gsap.fromTo(card, { opacity: 0, y: 10, xPercent: -50, rotate: (Math.random() - 0.5) * 10 }, { opacity: 1, y: -50 - i * 6, duration: D(1.2), ease: 'sine.out' });
       gsap.to(card, { opacity: 0, y: -90, duration: 0.9, delay: 2.2, onComplete: () => card.remove() });
-    }, 500 + i * 650));
+    }, 500 + i * 600));
     s.text(undefined, 0.8);
     audio.play('drip', { delay: 2.2, volume: 0.4 });
     await wait(D(3.4));
@@ -336,12 +359,11 @@ const SCRIPTS = {
     const g = gallery(s.stage, CH.c6.photos, { dates: true });
     s.text();
     await g.ready().catch(() => {});
-    audio.play('carhum');
     road.out(D(3.2));
     for (let i = 0; i < 3; i++) {
+      audio.play('tick', { volume: 0.55 });
       gsap.to(minute.rotation, { z: minute.rotation.z - Math.PI * 2 * 3, duration: D(1.1), ease: 'power1.inOut' });
       gsap.to(hour.rotation, { z: hour.rotation.z - Math.PI * 2 * 0.25, duration: D(1.1), ease: 'power1.inOut' });
-      audio.play('tap', { delay: 1.05, volume: 0.35 });
       await wait(D(1.15));
       burstAt(ctx, ctx.objs.clock, [0, 0, 0.2], 0.5);
       if (g.mode === 'pager') g.show(i); else if (i === 0) g.reveal(0.5);
@@ -405,7 +427,7 @@ function makeNote(id) {
   el.className = 'note'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', l.title);
   el.innerHTML = `<p class="note__line"></p><div class="note__row"><div class="note__media"></div><button type="button" class="btn btn--burgundy">${ui.littleBack}</button></div>`;
   document.getElementById('app').append(el);
-  requestAnimationFrame(() => el.classList.add('is-open'));
+  requestAnimationFrame(() => { el.classList.add('is-open'); lace(el, { dur: 900 }); });
   const line = el.querySelector('.note__line');
   const btn = el.querySelector('button');
   const done = new Promise((res) => {
@@ -479,41 +501,19 @@ const LITTLE = {
     clearInterval(wave);
   },
 
-  async d(ctx) { // photobooth board: strips pin in one by one; tap one for the tray photo + a clip
+  async d(ctx) { // photobooth board: the strips on the wall flutter one by one; the card holds the two clips + the tray
     const { strips } = ctx.objs.cork.userData;
     const n = makeNote('d');
-    n.el.style.width = 'min(94vw, 460px)';
-    const cork = document.createElement('div'); cork.className = 'cork';
-    n.media.append(cork);
-    n.media.style.maxHeight = 'none';
-    n.el.querySelector('.note__row').style.flexDirection = 'column';
-    n.el.querySelector('.note__row').style.alignItems = 'stretch';
+    n.el.classList.add('note--wide');
+    const row = n.el.querySelector('.note__row'); row.style.flexDirection = 'column'; row.style.alignItems = 'stretch';
+    n.media.classList.add('note__media--booth');
+    for (const v of LT.d.videos) n.media.append(video(v));
+    n.media.append(photo({ ...LT.d.tray, size: 'card' }));
     n.text();
-    let vid = 0;
-    for (let i = 0; i < LT.d.strips.length; i++) {
-      const sdata = LT.d.strips[i];
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'strip';
-      b.setAttribute('aria-label', `${sdata.alt} Tap to open.`);
-      const img = document.createElement('img'); img.alt = ''; img.width = 50; img.height = 150; img.style.aspectRatio = '1 / 3';
-      b.append(img);
-      media.url(sdata.key).then((u) => { img.src = u; img.style.aspectRatio = ''; });
-      b.style.transform = `rotate(${(i % 2 ? 1 : -1) * (1 + (i % 3))}deg)`;
-      b.addEventListener('click', () => {
-        audio.play('shutter');
-        const box = document.createElement('div');
-        box.style.cssText = 'display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;max-width:94vw';
-        const v = video(LT.d.videos[vid++ % 2]);
-        v.querySelector('video').style.cssText = 'max-height:min(62vh,520px);width:auto;max-width:90vw';
-        const tray = photo({ ...LT.d.tray, size: 'card', zoom: false });
-        tray.querySelector('img').style.cssText += ';max-height:min(28vh,300px);width:auto;max-width:90vw';
-        box.append(v, tray);
-        lightbox({ node: box });
-      });
-      cork.append(b);
-      gsap.fromTo(b, { y: -30, opacity: 0 }, { y: 0, opacity: 1, duration: D(0.35), ease: 'back.out(2)' });
-      if (strips[i % strips.length]) gsap.fromTo(strips[i % strips.length].rotation, { x: 0.4 }, { x: 0, duration: 0.4, ease: 'back.out(3)' });
-      audio.play('shutter', { volume: 0.4, rate: 1 + i * 0.03 });
-      await wait(reduced() ? 0.05 : 0.32);
+    for (let i = 0; i < strips.length; i++) {
+      gsap.fromTo(strips[i].rotation, { x: 0.45 }, { x: 0, duration: D(0.5), ease: 'back.out(3)' });
+      audio.play('shutter', { volume: 0.35, rate: 1 + i * 0.03 });
+      await wait(reduced() ? 0.05 : 0.22);
     }
     burstAt(ctx, ctx.objs.cork, [0, 0, 0.2], 0.6);
     await n.done;
