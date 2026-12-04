@@ -32,6 +32,7 @@ export async function start() {
 
   const app = new App(dots);
   window.__app = app; // handy for testing from the console
+  window.__state = state;
   app.begin();
 }
 

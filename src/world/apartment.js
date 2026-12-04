@@ -62,7 +62,7 @@ export function buildApartment() {
   add('nightstand', P.nightstand(), -6.6, 0, -4.7);
   add('fangs', P.fangs(), -6.6, 2.42, -4.55, 0.3, 1.45);
   add('vanity', P.vanity(), -14.0, 0, 1.6);
-  add('mirror', P.ringMirror(), -14.2, 2.7, 1.6, Math.PI / 2, 1.0);
+  add('mirror', P.ringMirror(), -14.2, 2.7, 1.6, 0.7, 1.0);
   add('cork', P.corkBoard(), -6.9, 5.7, ZB + 0.32);
   add('spidey', P.spidey(), -11.6, 1.85, -3.9, 0.25, 0.85);
   add('mei', P.mei(), -9.6, 1.85, -3.9, -0.25, 0.9);
