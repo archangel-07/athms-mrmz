@@ -40,7 +40,7 @@ class Player {
       const el = new Audio(); el.preload = 'auto'; el.playsInline = true; el.setAttribute('playsinline', ''); el.crossOrigin = 'anonymous';
       const src = ctx.createMediaElementSource(el), g = ctx.createGain(); g.gain.value = 0;
       src.connect(g); g.connect(Howler.masterGain);
-      el.src = SILENT; el.play().then(() => el.pause()).catch(() => {});
+      el.src = SILENT; el.play().then(() => { if (el.src === SILENT) el.pause(); }).catch(() => {}); // only the silent unlock, never a song that started meanwhile
       el.addEventListener('timeupdate', () => this.tick(el));
       el.addEventListener('ended', () => { if (el === this.el && !this.switching) this.next(); });
       return { el, g };

@@ -568,6 +568,7 @@ class App {
     const u = this.u;
     audio.stopSong();
     audio.mood('letter');
+    audio.play('page', { delay: 0.5 });
     audio.playSong('letter');
     this.lightTo('#BC96E6', 0.5, 2.5);
     body.classList.add('is-night');

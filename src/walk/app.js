@@ -1,7 +1,8 @@
 // Walkable apartment (spike): world-space points, true color, real light, walking.
 import * as THREE from 'three';
 import { Howler } from 'howler';
-import { buildShell, buildBlockout, LIGHTS, H } from './world.js';
+import { buildShell, buildBlockout, LIGHTS, H, roomOf } from './world.js';
+import * as audio from '../audio/audio.js';
 import { makePointMaterial, makeBackingMaterial, MAX_LIGHTS } from './pointmat.js';
 import { sampleMesh, weightedArea, bakeShadow, lightFns } from './points.js';
 import { Post } from './post.js';
@@ -12,6 +13,7 @@ import { reduced } from '../lib/motion.js';
 THREE.ColorManagement.enabled = false;
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
+const WINDOWS = [[1.75, 0], [8.0, 0], [4.9, 8]]; // window centres (x, z)
 
 export async function start() {
   const canvas = $('#gl');
@@ -81,6 +83,11 @@ class Walk {
     this.walker.reduced = reduced();
     this.walker.onTap = (x, y) => this.tap(x, y);
     this.walker.onFirstMove = () => this.hint?.classList.add('is-gone');
+    // footsteps: wood everywhere, tile in the bathroom; feet alternate left and right
+    this.walker.onStep = (foot, pace) => {
+      const p = this.walker.pos, tile = roomOf(p.x, p.y) === 'bath';
+      audio.play(tile ? 'step_tile' : 'step_wood', { volume: (tile ? 0.2 : 0.24) * (0.55 + 0.45 * pace), pan: foot ? 0.12 : -0.12 });
+    };
     this.ui();
 
     try { this.react = makeReactor(Howler.ctx, Howler.masterGain); } catch (e) { console.warn('no analyser', e); }
@@ -88,7 +95,24 @@ class Walk {
     this.resize();
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
+    audio.roomTones();
+    audio.play('handle', { volume: 0.5, delay: 0.4 }); // she has just come in the front door
     dispatchEvent(new Event('ofy:hub'));
+  }
+
+  // Quiet room tones follow her: the fridge in the kitchen (a little of it
+  // carries into the open living room), the bedroom's hush, drips in the
+  // bathroom, and the city through whichever window is close.
+  ambience() {
+    const p = this.walker.pos, r = roomOf(p.x, p.y);
+    if (r !== this.room) {
+      this.room = r;
+      audio.setRoom('room_kitchen', r === 'kitchen' ? 0.5 : r === 'living' ? 0.16 : 0);
+      audio.setRoom('room_bed', r === 'bedroom' ? 0.55 : r === 'living' ? 0.2 : 0);
+      audio.setRoom('room_bath', r === 'bath' ? 0.45 : 0);
+    }
+    const d = Math.min(...WINDOWS.map(([x, z]) => Math.hypot(p.x - x, p.y - z)));
+    audio.setRoom('room_city', Math.round(Math.max(0, 1 - d / 3.2) * 0.4 * 20) / 20, 0.8);
   }
 
   ui() {
@@ -241,6 +265,7 @@ class Walk {
     u.uTime.value = this.t; u.uClock.value = this.clock; u.uMotion.value = motion;
 
     this.walker.update(dt);
+    this.ambience();
     this.cam.updateMatrixWorld();
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.cam.quaternion);
     u.uCamVel.value.copy(this.walker.smVel).multiplyScalar(motion); u.uCamRight.value.copy(right); u.uYawVel.value = this.walker.yawVel * motion;

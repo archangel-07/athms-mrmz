@@ -174,7 +174,7 @@ const SCRIPTS = {
     const s = makeSheet('c1');
     const g = gallery(s.stage, CH.c1.photos);
     await action(ctx, f, [0, 0.3, 0], 'pick them up');
-    audio.play('click');
+    audio.play('plastic');
     const home = { y: f.position.y, ry: f.rotation.y };
     gsap.to(f.position, { y: f.position.y + 0.9, duration: D(0.8), ease: 'back.out(1.6)' });
     gsap.to(f.rotation, { y: 0, duration: D(0.8), ease: 'power2.out' });
@@ -185,14 +185,14 @@ const SCRIPTS = {
     shake.to(f.rotation, { z: 0.12, duration: 0.07, yoyo: true, repeat: reduced() ? 1 : 7, ease: 'sine.inOut' }, 0);
     shake.to(chip.rotation, { z: 0.15, duration: 0.07, yoyo: true, repeat: 3, ease: 'sine.inOut' }, 0);
     shake.to(chip.rotation, { z: 0.45, duration: 0.07, yoyo: true, repeat: 3, ease: 'sine.inOut' }, 0.28);
-    shake.add(() => audio.play('click', { volume: 0.5, rate: 1.3 }), 0.5);
+    shake.add(() => audio.play('plastic', { volume: 0.4, rate: 1.15 }), 0.5);
     await wait(D(0.7) + 0.6);
     f.rotation.z = 0;
     const root = ctx.apt.root;
     root.attach(chip); // keep where it is in the world, then fall freely
     const floor = 2.16; // nightstand top
     const drop = chip.position.y - floor;
-    audio.play('thump', { delay: Math.sqrt(drop / 9.8) * 0.9, volume: 0.35, rate: 1.6 });
+    audio.play('fangdrop', { delay: Math.sqrt(drop / 9.8) * 0.9 });
     const fall = gsap.timeline();
     fall.to(chip.position, { y: floor, duration: Math.max(0.3, Math.sqrt(2 * drop / 9.8) * 0.9), ease: 'power2.in' })
       .to(chip.position, { y: floor + 0.18, duration: 0.14, ease: 'power2.out' })
@@ -220,7 +220,7 @@ const SCRIPTS = {
     const { door, dish, inner } = o.userData;
     const s = makeSheet('c2');
     await action(ctx, o, [0, 2.0, 1.4], 'open the oven');
-    audio.play('click');
+    audio.play('oven');
     gsap.to(door.rotation, { x: 1.45, duration: D(1.1), ease: 'power2.out' });
     gsap.to(inner.uniforms.uGlow, { value: 0.45, duration: 1.2 });
     audio.play('sizzle', { delay: 0.4 });
@@ -243,6 +243,7 @@ const SCRIPTS = {
     gsap.to(dish.position, { z: dish.position.z + 1.3, y: dish.position.y + 0.25, duration: D(1), ease: 'power2.out' });
     await wait(D(1.1));
     audio.play('ding');
+    audio.play('yes', { delay: 1.1, volume: 0.4 }); // brownie reveal
     const p = burstAt(ctx, dish, [0, 0.4, 0], 0.7);
     sparkle(p.x, p.y, 4, 30);
     await wait(D(1.4));
@@ -319,7 +320,8 @@ const SCRIPTS = {
     const { sil, silMat, water, curtain } = t.userData;
     const s = makeSheet('c5');
     await action(ctx, curtain, [0, 0.4, 0.2], 'tap the curtain');
-    audio.play('drip');
+    audio.play('curtain');
+    audio.play('drip', { delay: 0.7 });
     gsap.to(silMat.uniforms.uOpacity, { value: 0.35, duration: D(0.9) });
     gsap.fromTo(curtain.rotation, { y: 0 }, { y: 0.04, duration: 0.3, yoyo: true, repeat: 1 });
     await wait(D(0.8));

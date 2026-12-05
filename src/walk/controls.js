@@ -13,7 +13,7 @@ export class Walker {
     this.eye = 1.6; this.bob = 0; this.enabled = true; this.reduced = false;
     this.keys = new Set(); this.joy = null; this.look = null;
     this.vel = new THREE.Vector3(); this.smVel = new THREE.Vector3(); this.yawVel = 0; this.lastYaw = yaw;
-    this.moved = false; this.onFirstMove = null; this.onTap = null; this.speed = 0;
+    this.moved = false; this.onFirstMove = null; this.onTap = null; this.onStep = null; this.speed = 0; this.foot = 0;
     this.locked = false; this.lockRefused = false;
     this.joyEl = document.createElement('div'); this.joyEl.className = 'joy'; this.joyEl.innerHTML = '<span class="joy__knob"></span>'; this.joyEl.hidden = true;
     document.getElementById('app').append(this.joyEl);
@@ -139,8 +139,14 @@ export class Walker {
     this.smVel.lerp(this.vel, Math.min(1, dt * 4));
     const yv = (this.yaw - this.lastYaw) / Math.max(dt, 1e-3); this.lastYaw = this.yaw;
     this.yawVel += (yv - this.yawVel) * Math.min(1, dt * 5);
-    if (!this.reduced && this.speed > 0.2) this.bob += dt * this.speed * 5.2;
-    const bobY = this.reduced ? 0 : Math.sin(this.bob) * 0.018 * Math.min(1, this.speed / SPEED);
+    // one dip of the head per step (about 2.2 steps a second at full pace);
+    // the foot lands at the bottom of each dip
+    if (this.speed > 0.2) {
+      const before = Math.floor(this.bob / Math.PI);
+      this.bob += dt * this.speed * 4.4;
+      if (Math.floor(this.bob / Math.PI) !== before) { this.foot ^= 1; this.onStep?.(this.foot, Math.min(1, this.speed / SPEED)); }
+    }
+    const bobY = this.reduced ? 0 : (Math.abs(Math.sin(this.bob)) - 0.64) * 0.026 * Math.min(1, this.speed / SPEED);
     this.cam.position.set(this.pos.x, this.eye + bobY, this.pos.y);
     this.cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
   }
