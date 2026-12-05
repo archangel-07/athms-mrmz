@@ -1,7 +1,9 @@
 import './styles/main.css';
 import { tryPasscode, restoreSession } from './lib/crypto.js';
 import { lace } from './lib/lace.js';
-import { initAudio, play, setMuted, isMuted } from './audio/audio.js';
+import { initAudio, play, setMuted, isMuted, ambientOff } from './audio/audio.js';
+import { player } from './audio/player.js';
+import { initMusicUI } from './ui/music.js';
 
 const $ = (s) => document.querySelector(s);
 const gate = $('#gate');
@@ -24,10 +26,12 @@ function syncMute() {
 }
 syncMute();
 mute.addEventListener('click', () => { setMuted(!isMuted()); syncMute(); });
+mute.addEventListener('ofy:sync', syncMute);
 
 async function enter() {
   initAudio(); // inside the tap, so browsers allow sound
   play('unlock');
+  if (player.has) { player.unlock(); if (player.ready) { ambientOff(); player.start(); initMusicUI(); } }
   gate.classList.add('is-leaving');
   document.body.classList.remove('is-gate');
   let app;

@@ -88,6 +88,7 @@ class Walk {
     this.resize();
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
+    dispatchEvent(new Event('ofy:hub'));
   }
 
   ui() {

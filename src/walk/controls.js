@@ -123,7 +123,8 @@ export class Walker {
 
   update(dt) {
     const before = this.pos.clone();
-    if (this.enabled) {
+    if (document.body.classList.contains('is-modal')) { this.keys.clear(); this.joy = null; this.joyEl.hidden = true; this.look = null; }
+    if (this.enabled && !document.body.classList.contains('is-modal')) {
       const [f, s] = this.input();
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
       const want = new THREE.Vector2((fx * f + rx * s) * SPEED, (fz * f + rz * s) * SPEED);

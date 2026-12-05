@@ -37,6 +37,8 @@ export function play(name, { volume, rate, delay = 0 } = {}) {
 }
 
 export function mood(name) { bed?.mood(name); }
+// The real songs replace the generated bed.
+export function ambientOff() { bed?.stop(); bed = null; }
 
 export function playSong(id) {
   const cfg = songs[id];
