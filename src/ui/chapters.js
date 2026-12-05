@@ -13,6 +13,18 @@ import { photo, video, lightbox } from './photos.js';
 const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const D = (s) => (reduced() ? Math.min(s, 0.35) : s);
 
+// keep Tab inside an open dialog
+function trapTab(el, e) {
+  if (e.key !== 'Tab' || document.querySelector('.lightbox')) return;
+  const f = [...el.querySelectorAll('button, [href], input, [tabindex]:not([tabindex="-1"])')]
+    .filter((b) => !b.disabled && getComputedStyle(b).visibility !== 'hidden' && b.getClientRects().length);
+  if (!f.length) return;
+  const i = f.indexOf(document.activeElement);
+  if (i === -1) { e.preventDefault(); f[0].focus(); }
+  else if (e.shiftKey && i === 0) { e.preventDefault(); f[f.length - 1].focus(); }
+  else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+}
+
 // ---------------------------------------------------------------- sheet
 function makeSheet(id, { action = ui.back } = {}) {
   const c = CH[id];
@@ -37,7 +49,7 @@ function makeSheet(id, { action = ui.back } = {}) {
   });
   const done = new Promise((res) => {
     const finish = () => { removeEventListener('keydown', onKey); el.classList.remove('is-open'); setTimeout(() => el.remove(), 650); res(); };
-    const onKey = (e) => { if (e.key === 'Escape' && close.style.visibility !== 'hidden' && !document.querySelector('.lightbox')) finish(); };
+    const onKey = (e) => { trapTab(el, e); if (e.key === 'Escape' && close.style.visibility !== 'hidden' && !document.querySelector('.lightbox')) finish(); };
     close.addEventListener('click', () => { audio.play('tap'); finish(); });
     addEventListener('keydown', onKey);
   });
@@ -416,7 +428,7 @@ function makeNote(id) {
   const btn = el.querySelector('button');
   const done = new Promise((res) => {
     const finish = () => { removeEventListener('keydown', onKey); el.classList.remove('is-open'); setTimeout(() => el.remove(), 600); res(); };
-    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.lightbox')) finish(); };
+    const onKey = (e) => { trapTab(el, e); if (e.key === 'Escape' && !document.querySelector('.lightbox')) finish(); };
     btn.addEventListener('click', () => { audio.play('tap'); finish(); });
     addEventListener('keydown', onKey);
   });

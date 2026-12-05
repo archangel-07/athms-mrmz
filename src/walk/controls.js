@@ -14,7 +14,7 @@ export class Walker {
     this.keys = new Set(); this.joy = null; this.look = null;
     this.vel = new THREE.Vector3(); this.smVel = new THREE.Vector3(); this.yawVel = 0; this.lastYaw = yaw;
     this.moved = false; this.onFirstMove = null; this.onTap = null; this.onStep = null; this.speed = 0; this.foot = 0;
-    this.locked = false; this.lockRefused = false;
+    this.locked = false; this.lockRefused = false; this.touchUI = false;
     this.joyEl = document.createElement('div'); this.joyEl.className = 'joy'; this.joyEl.innerHTML = '<span class="joy__knob"></span>'; this.joyEl.hidden = true;
     document.getElementById('app').append(this.joyEl);
     this.bind();
@@ -40,7 +40,7 @@ export class Walker {
       const touch = e.pointerType !== 'mouse';
       if (touch && !this.joy && e.clientX < innerWidth * 0.5 && e.clientY > innerHeight * 0.45) {
         this.joy = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
-        this.joyEl.hidden = false; this.joyEl.style.transform = `translate(${e.clientX - 60}px, ${e.clientY - 60}px)`;
+        this.joyEl.hidden = false; this.joyEl.classList.remove('joy--rest'); this.joyEl.style.transform = `translate(${e.clientX - 60}px, ${e.clientY - 60}px)`;
         this.setKnob(0, 0);
       } else if (!this.look) {
         this.look = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false };
@@ -121,9 +121,19 @@ export class Walker {
     if (d < r && d > 1e-6) { p.x = cx + ex / d * r; p.y = cz + ez / d * r; }
   }
 
+  // on touch the stick rests, faded, bottom-left while she can walk, so she can see where it is
+  rest() {
+    if (this.joy) return;
+    const show = this.touchUI && this.enabled && !document.body.classList.contains('is-modal');
+    if (show === (!this.joyEl.hidden && this.joyEl.classList.contains('joy--rest'))) return;
+    this.joyEl.hidden = !show; this.joyEl.classList.toggle('joy--rest', show);
+    if (show) { this.joyEl.style.transform = ''; this.setKnob(0, 0); }
+  }
+
   update(dt) {
     const before = this.pos.clone();
     if (document.body.classList.contains('is-modal')) { this.keys.clear(); this.joy = null; this.joyEl.hidden = true; this.look = null; }
+    this.rest();
     if (this.enabled && !document.body.classList.contains('is-modal')) {
       const [f, s] = this.input();
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);

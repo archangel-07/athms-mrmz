@@ -111,4 +111,4 @@ export const ui = { // [mine], all of it
   noGL: "This phone couldn't draw the dots, so here's everything as text and photos instead.",
 };
 
-export const credits = 'Sounds made from scratch for this. Type: Fraunces, Gaegu and DM Sans (SIL Open Font License).';
+export const credits = 'Sound effects from Pixabay, Mixkit and the Sonniss GDC bundle, all royalty-free. Type: Fraunces, Gaegu and DM Sans (SIL Open Font License).';

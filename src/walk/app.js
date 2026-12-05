@@ -62,7 +62,7 @@ class Walk {
     this.r = renderer;
     this.phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
     this.touch = matchMedia('(pointer: coarse)').matches;
-    this.budget = +(params.get('pts') || (this.phone ? 120000 : 250000));
+    this.budget = +(params.get('pts') || (this.phone ? 106000 : this.touch ? 170000 : 235000));
     this.maxDpr = Math.min(devicePixelRatio || 1, this.phone ? 1.5 : 2);
     this.dpr = this.maxDpr;
     this.scene = new THREE.Scene();
@@ -94,7 +94,7 @@ class Walk {
     this.meshes = meshes;
     this.walls = meshes.filter((m) => m.userData.look.kind === 'wall');
 
-    this.walker = new Walker(this.cam, this.r.domElement, colliders, START);
+    this.walker = new Walker(this.cam, this.r.domElement, colliders, START); this.walker.touchUI = this.touch;
     this.walker.enabled = false;
     this.walker.reduced = reduced();
     this.walker.onTap = (x, y) => this.tap(x, y);
@@ -308,7 +308,7 @@ class Walk {
   // ---------------------------------------------------------------- ui
   ui() {
     const app = $('#app');
-    this.hintEl = document.createElement('p'); this.hintEl.className = 'walk-hint is-gone';
+    this.hintEl = document.createElement('p'); this.hintEl.className = `walk-hint is-gone${this.touch ? ' is-touch' : ''}`;
     this.hintEl.textContent = this.touch ? 'Drag to look, stick to move.' : 'Click to look around, WASD or arrows to walk.';
     this.label = document.createElement('button'); this.label.type = 'button'; this.label.className = 'walk-label'; this.label.hidden = true; this.label.tabIndex = -1;
     this.label.addEventListener('click', (e) => { e.stopPropagation(); this.activate(this.target); });
@@ -482,7 +482,14 @@ class Walk {
     this.label.hidden = false;
     this.label.innerHTML = `${text}<span class="walk-label__key">${key}</span>`;
     this.label.setAttribute('aria-label', tgt.kind === 'lemon' ? ui.lemonLabel : this.spots[tgt.id].label);
-    this.label.style.transform = `translate(${Math.min(innerWidth - 60, Math.max(60, x)).toFixed(0)}px, ${Math.max(70, y).toFixed(0)}px) translate(-50%, -120%)`;
+    // keep it under the top controls (medallions, music pill, buttons)
+    if (this.frame % 30 === 0 || this.topBar == null) {
+      let b = 0;
+      for (const el of document.querySelectorAll('.hud, .medals, .pill')) { if (el.hidden) continue; const r = el.getBoundingClientRect(); if (r.height && r.top < innerHeight * 0.3) b = Math.max(b, r.bottom); }
+      this.topBar = b;
+    }
+    const minY = this.topBar + 8 + this.label.offsetHeight * 1.2;
+    this.label.style.transform = `translate(${Math.min(innerWidth - 60, Math.max(60, x)).toFixed(0)}px, ${Math.max(minY, y).toFixed(0)}px) translate(-50%, -120%)`;
   }
 
   activate(t) {
@@ -577,6 +584,7 @@ class Walk {
     this.spotNav.hidden = true; this.roomsBtn.hidden = true;
     audio.play('tap');
     const isLittle = LITTLE.includes(id);
+    const byKey = document.activeElement === this.spotBtns[id];
     const back = { pos: this.cam.position.clone(), q: this.cam.quaternion.clone(), ox: 0, oy: 0 };
     this.detail(new THREE.Vector3(...spot.view.look), spot.view.r || 1.25);
     await this.glide(this.viewPose(spot, isLittle), isLittle ? 1.1 : 1.4);
@@ -590,7 +598,8 @@ class Walk {
     this.mode = 'walk';
     this.walker.enabled = true;
     this.spotNav.hidden = false; this.roomsBtn.hidden = false;
-    if (document.activeElement === document.body || !document.activeElement) this.r.domElement.focus?.();
+    if (byKey) this.spotBtns[id].focus({ preventScroll: true });
+    else if (document.activeElement === document.body || !document.activeElement) this.r.domElement.focus?.();
     if (first) {
       audio.play('complete');
       const m = this.medalEls[id].svg.getBoundingClientRect();
@@ -928,7 +937,7 @@ class Walk {
     }
     if (apt) {
       if (mode === 'walk' || mode === 'glide') this.walker.update(dt);
-      else { this.walker.smVel.multiplyScalar(0.9); this.walker.yawVel *= 0.9; }
+      else { this.walker.smVel.multiplyScalar(0.9); this.walker.yawVel *= 0.9; this.walker.rest(); }
       if (mode !== 'dawn') this.ambience();
       const w = innerWidth, h = innerHeight;
       if (this.view.ox || this.view.oy) this.cam.setViewOffset(w, h, this.view.ox * w, this.view.oy * h, w, h); else this.cam.clearViewOffset();
