@@ -30,9 +30,10 @@ export function sparkleAt(el, n, spread) {
 }
 
 // A small note when she finds a lemon. Quiet: no stamp, no fanfare.
-export function lemonNote(text) {
+export function lemonNote(text, count = '') {
   document.querySelector('.lemon-line')?.remove();
   const ln = Object.assign(document.createElement('div'), { className: 'lemon-line', textContent: text });
+  if (count) { const c = document.createElement('span'); c.className = 'lemon-line__count'; c.textContent = count; ln.append(c); }
   ln.setAttribute('role', 'status');
   document.body.append(ln);
   gsap.timeline({ onComplete: () => ln.remove() })

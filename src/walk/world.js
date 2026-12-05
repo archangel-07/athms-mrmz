@@ -6,6 +6,7 @@
 // Each mesh carries userData.look = { color, tex, density, emissive, edges }.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import * as P from './props.js';
 
 export const W = 9.6, D = 8, H = 2.6, T = 0.12; // wall thickness
 export const ROOMS = { bedroom: 0, bath: 1, kitchen: 2, living: 3 };
@@ -77,7 +78,7 @@ export function buildShell() {
   floor(0, 3.8, W, D, { color: '#C49A6C', tex: 'oak' });
   // ceiling (sparser, nobody stares at it)
   const ceil = new THREE.PlaneGeometry(W, D); ceil.rotateX(Math.PI / 2);
-  makeMesh(ceil, { color: '#F4EEE6', tex: 'paint', density: 0.8, kind: 'ceil' }, root, W / 2, H, D / 2);
+  makeMesh(ceil, { color: '#F4EEE6', tex: 'paint', density: 0.6, kind: 'ceil', emissive: 0.14 }, root, W / 2, H, D / 2);
 
   // baseboards along the main runs
   const base = { color: '#F6F1EA', density: 1.6 };
@@ -85,7 +86,7 @@ export function buildShell() {
   for (const [x, z0, z1] of [[0.07, 0, D], [W - 0.07, 0, D]]) makeMesh(box(0.02, 0.08, z1 - z0, 0.005), base, root, x, 0.04, (z0 + z1) / 2);
 
   // window glass glow + sills, door casing
-  const glass = { color: '#E9F0FA', emissive: 0.9, density: 0.6, kind: 'glass' };
+  const glass = { color: '#E9F0FA', emissive: 0.75, density: 0.6, kind: 'glass' };
   makeMesh(box(1.0, 1.0, 0.01), glass, root, 1.75, 1.75, 0.0);
   makeMesh(box(1.1, 1.0, 0.01), glass, root, 8.0, 1.65, 0.0);
   makeMesh(box(2.2, 1.45, 0.01), glass, root, 4.9, 1.575, D);
@@ -93,55 +94,139 @@ export function buildShell() {
   makeMesh(box(1.2, 0.04, 0.2), sill, root, 1.75, 1.24, 0.08);
   makeMesh(box(1.3, 0.04, 0.2), sill, root, 8.0, 1.14, 0.08);
   makeMesh(box(2.4, 0.04, 0.2), sill, root, 4.9, 0.84, D - 0.08);
-  // front door (closed, behind her at the start)
-  makeMesh(box(0.86, 2.06, 0.04, 0.01), { color: '#E9DFD2', density: 1.5, edges: true }, root, 1.65, 1.03, D + 0.02);
 
   return { root, colliders };
 }
 
-// Gray-box furniture for the spike (real footprints from the brief); each gets a footprint collider.
-export function buildBlockout(root, colliders) {
+// The furnished apartment: every prop from props.js at its place in the brief's
+// plan. Returns the named objects the chapters animate, the tappable spots
+// (with the camera view each chapter glides to), and the eight lemon spots.
+const HALF = Math.PI / 2;
+export function buildApartment(root, colliders) {
   const objs = {};
+  const add = (id, obj, x, y, z, ry = 0) => { obj.position.set(x, y, z); obj.rotation.y = ry; root.add(obj); if (id) objs[id] = obj; return obj; };
   const fp = (x0, z0, x1, z1) => colliders.boxes.push([x0, z0, x1, z1]);
-  const put = (id, geo, look, x, y, z) => (objs[id] = makeMesh(geo, { edges: true, density: 2.2, ...look }, root, x, y, z));
-  // bedroom
-  put('bed', box(1.6, 0.5, 2.1, 0.08), { color: '#EFE6D6', tex: 'weave' }, 1.7, 0.25, 1.25); fp(0.9, 0.2, 2.5, 2.3);
-  put('headboard', box(1.7, 1.0, 0.08, 0.03), { color: '#B89478', tex: 'wood' }, 1.7, 0.5, 0.16);
-  put('throw', box(1.62, 0.04, 0.7, 0.02), { color: '#690017', tex: 'weave' }, 1.7, 0.52, 1.95);
-  put('nightstand', box(0.5, 0.58, 0.45, 0.03), { color: '#B89478', tex: 'wood' }, 2.85, 0.29, 0.33); fp(2.6, 0.1, 3.1, 0.55);
-  put('lampshade', new THREE.CylinderGeometry(0.1, 0.14, 0.18, 20, 1, true), { color: '#BC96E6', emissive: 1.6, density: 3 }, 2.85, 0.86, 0.3);
-  put('vanity', box(0.9, 0.76, 0.45, 0.03), { color: '#F3ECE4', tex: 'wood' }, 3.65, 0.38, 0.33); fp(3.2, 0.1, 4.1, 0.55);
-  put('ring', new THREE.TorusGeometry(0.22, 0.025, 10, 40), { color: '#F6EEFF', emissive: 2.2, density: 4 }, 3.65, 1.2, 0.3);
-  // bathroom
-  put('tub', box(1.7, 0.55, 0.75, 0.12), { color: '#F2F0EC' }, 5.25, 0.275, 0.5); fp(4.4, 0.1, 6.1, 0.88);
-  put('curtain', box(1.7, 1.6, 0.02, 0.01), { color: '#E9DDF5', density: 1.6 }, 5.25, 1.45, 0.92);
-  put('sink', box(0.55, 0.85, 0.45, 0.04), { color: '#F2F0EC' }, 4.6, 0.425, 3.45); fp(4.3, 3.2, 4.9, 3.7);
-  // kitchen
-  put('counter', box(3.1, 0.9, 0.62, 0.02), { color: '#D9CFC2', tex: 'wood' }, 7.95, 0.45, 0.36); fp(6.4, 0.05, 9.5, 0.67);
-  put('top', box(3.14, 0.04, 0.66, 0.01), { color: '#ECE7E1' }, 7.95, 0.92, 0.36);
-  put('oven', box(0.6, 0.62, 0.02, 0.01), { color: '#3A3236', emissive: 0.0 }, 7.3, 0.45, 0.68);
-  put('fridge', box(0.7, 1.8, 0.7, 0.04), { color: '#E6E6E2' }, 9.2, 0.9, 1.4); fp(8.85, 1.05, 9.55, 1.75);
-  put('peninsula', box(2.0, 0.95, 0.5, 0.03), { color: '#D9CFC2', tex: 'wood' }, 8.0, 0.475, 3.25); fp(7.0, 3.0, 9.0, 3.5);
-  // living
-  put('couch', box(0.8, 0.8, 2.3, 0.1), { color: '#C99A9E', tex: 'weave' }, 0.6, 0.4, 5.45); fp(0.2, 4.3, 1.0, 6.6);
-  put('rug', new THREE.CylinderGeometry(1.2, 1.2, 0.012, 48), { color: '#BC96E6', tex: 'rug', edges: false, density: 2.5 }, 3.2, 0.006, 5.6);
-  put('table', box(0.9, 0.4, 0.6, 0.04), { color: '#B89478', tex: 'wood' }, 2.6, 0.2, 5.5); fp(2.15, 5.2, 3.05, 5.8);
-  put('desk', box(2.1, 0.75, 0.6, 0.02), { color: '#8B6A4E', tex: 'wood' }, 8.25, 0.375, 7.62); fp(7.2, 7.3, 9.3, 7.95);
-  put('monitor', box(0.6, 0.36, 0.03, 0.01), { color: '#ADB9E3', emissive: 1.4, density: 3 }, 8.3, 1.05, 7.75);
-  put('shelf', box(0.6, 1.6, 0.4, 0.02), { color: '#B89478', tex: 'wood' }, 6.7, 0.8, 7.75); fp(6.4, 7.5, 7.0, 7.95);
-  put('lamp', new THREE.CylinderGeometry(0.16, 0.22, 0.28, 24, 1, true), { color: '#E9DDF5', emissive: 1.5, density: 3 }, 2.2, 1.55, 4.4); fp(2.05, 4.25, 2.35, 4.55);
-  put('pole', new THREE.CylinderGeometry(0.015, 0.015, 1.45, 8), { color: '#55286F' }, 2.2, 0.72, 4.4);
-  put('plant', new THREE.IcosahedronGeometry(0.32, 1), { color: '#6E8B5E', density: 3 }, 9.15, 0.75, 5.2); fp(8.9, 5.0, 9.4, 5.4);
-  put('pot', new THREE.CylinderGeometry(0.17, 0.13, 0.4, 20), { color: '#C9A58A' }, 9.15, 0.2, 5.2);
-  return objs;
+  // floor hidden under solid bases (no points spent there)
+  colliders.solid = [[6.4, 0.08, 9.5, 0.66], [8.87, 1.08, 9.53, 1.75], [4.42, 0.1, 6.08, 0.82], [7.04, 3.04, 8.96, 3.46]];
+  const at = (obj, v) => { obj.updateMatrixWorld(true); return v.clone().applyMatrix4(obj.matrixWorld); };
+
+  // ---- bedroom
+  add('bed', P.bed(), 1.7, 0, 1.25); fp(0.84, 0.12, 2.56, 2.33);
+  add('mei', P.mei(), 1.35, 0.625, 0.95, 0.15);
+  add('spidey', P.spidey(), 2.0, 0.625, 0.95, -0.2);
+  const rose = add('rose', P.rose(), 1.68, 0.64, 1.15); rose.visible = false;
+  add('basket', P.basket(), 1.35, 0, 2.62); fp(1.15, 2.42, 1.55, 2.82);
+  add('letterboard', P.letterboard(), 1.9, 0, 2.6, -0.12); fp(1.75, 2.48, 2.05, 2.72);
+  add('nightstand', P.nightstand(), 2.85, 0, 0.32); fp(2.58, 0.08, 3.12, 0.56);
+  add('fangs', P.fangs(), 2.99, 0.645, 0.36, -0.5); // on the books
+  const vanity = add('vanity', P.vanity(), 3.65, 0, 0.31); fp(3.18, 0.07, 4.12, 0.8);
+  objs.mirror = vanity.userData.mirror;
+  add('cork', P.corkBoard(), 0.075, 1.45, 1.5, HALF);
+
+  // ---- bathroom
+  add('tub', P.tub(), 5.25, 0, 0.45); fp(4.38, 0.06, 6.12, 0.86);
+  add('bathSink', P.bathSink(), 4.47, 0, 3.1, HALF); fp(4.24, 2.8, 4.72, 3.4);
+  add('towels', P.towelRail(), 6.13, 0, 1.45, -HALF);
+
+  // ---- kitchen
+  const counter = add('counter', P.counterRun(3.1, -0.65, 0.65, 0.05, { splash: 0.25, shelfAt: -1.0 }), 7.95, 0, 0.37); fp(6.38, 0.05, 9.52, 0.7);
+  add('oven', P.oven(), 7.3, 0, 0.37);
+  add('bink', P.binkBottle(), 8.6, 0.895, 0.46, 0.4);
+  add('fridge', P.fridge(), 9.21, 0, 1.42, -HALF); fp(8.84, 1.05, 9.56, 1.78);
+  add('peninsula', P.peninsula(), 8.0, 0, 3.25); fp(6.98, 2.98, 9.02, 3.53); fp(7.36, 3.62, 8.64, 3.98);
+
+  // ---- living room
+  add('couch', P.couch(), 0.6, 0, 5.45, HALF); fp(0.14, 4.38, 1.05, 6.52);
+  add('clock', P.clock(), 0.075, 1.78, 5.45, HALF);
+  add('rug', P.rug(), 2.25, 0, 5.6);
+  add('coffee', P.coffeeTable(), 1.85, 0, 5.45, HALF); fp(1.55, 4.98, 2.15, 5.92);
+  add('floorLamp', P.floorLamp(), 0.42, 0, 6.95); fp(0.27, 6.8, 0.57, 7.1);
+  add('plant', P.plant(), 9.15, 0, 5.2); fp(8.95, 5.0, 9.35, 5.4);
+  const desk = add('gaming', P.gamingDesk(), 8.25, 0, 7.6, Math.PI); fp(7.18, 7.27, 9.32, 7.93); fp(7.72, 6.72, 8.28, 7.28);
+  add('shelf', P.shelf(), 6.7, 0, 7.76, Math.PI); fp(6.38, 7.57, 7.02, 7.95);
+  add('tulips', P.tulips(), 6.62, 1.05, 7.74, 0.3);
+  add('shoeRack', P.shoeRack(), 2.65, 0, 7.78, Math.PI); fp(2.23, 7.6, 3.07, 7.95);
+  add('frontDoor', P.frontDoor(), 1.65, 0, 7.97, Math.PI);
+
+  // ---- trim: ceiling lights, curtains, switches, outlets
+  for (const [x, z] of [[2.1, 1.9], [5.2, 2.0], [7.9, 1.9], [2.4, 5.9], [6.4, 5.9]]) add(null, P.ceilingLight(), x, H, z);
+  for (const x of [1.0, 2.5]) add(null, P.curtainPanel(0.42, 2.3), x, 2.45, 0.13);
+  for (const x of [3.55, 6.25]) add(null, P.curtainPanel(0.48, 2.3), x, 2.45, D - 0.13, Math.PI);
+  add(null, P.switchPlate(), 2.85, 1.2, 3.86); add(null, P.switchPlate(), 2.6, 1.2, 3.74, Math.PI);
+  add(null, P.switchPlate(), 2.3, 1.2, D - 0.065, Math.PI); add(null, P.switchPlate(), 4.65, 1.2, 3.86);
+  add(null, P.outlet(), 3.3, 0.3, 0.065); add(null, P.outlet(), 0.065, 0.3, 4.1, HALF); add(null, P.outlet(), 7.6, 0.3, D - 0.065, Math.PI);
+
+  // ---- the eight lemons (world positions; hidden in plain sight)
+  const lemons = {
+    rack: at(objs.shoeRack, objs.shoeRack.userData.lemonSpot),
+    couch: at(objs.couch, objs.couch.userData.lemonSpot),
+    desk: at(desk, desk.userData.lemonSpot),
+    fridge: at(objs.fridge, objs.fridge.userData.lemonSpot),
+    bowl: at(counter, counter.userData.bowl.clone().add(new THREE.Vector3(0.02, 0.012, 0))),
+    tub: at(objs.tub, objs.tub.userData.lemonSpot),
+    nightstand: at(objs.nightstand, objs.nightstand.userData.lemonSpot),
+    vanity: at(vanity, vanity.userData.lemonSpot),
+  };
+  const lemonObjs = {};
+  Object.entries(lemons).forEach(([id, p], i) => {
+    const l = add(null, P.lemon(), p.x, p.y, p.z, i * 1.7);
+    if (id === 'couch') l.rotation.z = 0.35; // tucked in between the cushions
+    l.userData.lemon = id;
+    lemonObjs[id] = l;
+  });
+
+  // ---- tappable spots: what each is, and where the camera goes for it
+  // view: camera position and the point it looks at, in metres.
+  const spots = {
+    c1: { obj: 'fangs', label: 'The fangs on the nightstand', tip: 'the fangs', view: { pos: [3.17, 1.08, 0.92], look: [2.98, 0.75, 0.37], r: 0.5 } },
+    c2: { obj: 'oven', label: 'The oven', tip: 'the oven', view: { pos: [7.5, 1.32, 2.0], look: [7.3, 0.62, 0.62], r: 0.85 } },
+    c3: { obj: 'letterboard', also: ['basket'], label: 'The basket and the letterboard at the foot of the bed', tip: 'the letterboard', view: { pos: [2.15, 1.25, 3.55], look: [1.7, 0.5, 2.15], r: 1.0 } },
+    c4: { obj: 'spidey', also: ['mei'], label: 'Spider-Man and the Red Panda on the bed', tip: 'Spidey + Red Panda', view: { pos: [2.05, 1.3, 2.35], look: [1.67, 0.75, 0.98], r: 0.85 } },
+    c5: { obj: 'tub', label: 'The tub with the frosted shower curtain', tip: 'the tub', view: { pos: [5.3, 1.55, 3.3], look: [5.22, 1.05, 0.8], r: 1.3 } },
+    c6: { obj: 'clock', label: 'The wall clock', tip: 'the clock', view: { pos: [1.4, 1.62, 5.5], look: [0.08, 1.76, 5.45], r: 0.45 } },
+    c7: { obj: 'mirror', label: 'The ring light mirror', tip: 'the mirror', locked: true, view: { pos: [3.58, 1.38, 1.28], look: [3.65, 1.06, 0.22], r: 0.6 } },
+    a: { obj: 'bink', label: 'The Bink bottle on the counter', tip: 'the bottle', view: { pos: [8.48, 1.25, 1.08], look: [8.6, 0.99, 0.46], r: 0.45 } },
+    b: { obj: 'tulips', label: 'The Lego tulips on the shelf', tip: 'the tulips', view: { pos: [6.9, 1.6, 6.95], look: [6.65, 1.3, 7.74], r: 0.5 } },
+    c: { obj: 'gaming', label: 'The gaming desk', tip: 'the desk', view: { pos: [8.05, 1.55, 6.25], look: [8.1, 0.98, 7.6], r: 1.0 } },
+    d: { obj: 'cork', label: 'The photobooth board on the wall', tip: 'the photobooth strips', view: { pos: [1.75, 1.52, 1.55], look: [0.08, 1.45, 1.5], r: 0.85 } },
+  };
+  return { objs, spots, lemons: lemonObjs };
 }
 
-// Practical lights: [x, y, z, range, color, zone]
+// Surfaces nobody can see from inside the apartment: outside faces, wall tops,
+// undersides near the floor, backs pressed against a wall, floor under solid bases.
+export function makeKeep(colliders) {
+  return (p, n, mesh) => {
+    if (p.x < -0.004 || p.x > W + 0.004 || p.z < -0.004 || p.z > D + 0.004) return false;
+    const kind = mesh.userData.look.kind;
+    if (kind === 'wall') return p.y > 0.002 && p.y < H - 0.002;
+    if (kind === 'floor') return !colliders.solid.some(([x0, z0, x1, z1]) => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1);
+    if (kind === 'ceil' || kind === 'glass') return true;
+    if (n && n.y < -0.6 && p.y < 0.3) return false;
+    for (const [x0, z0, x1, z1] of colliders.segs) {
+      const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((p.x - x0) * dx + (p.z - z0) * dz) / L2));
+      const ex = x0 + dx * t - p.x, ez = z0 + dz * t - p.z, d = Math.hypot(ex, ez);
+      if (d < 0.1 && (!n || (n.x * ex + n.z * ez) / Math.max(d, 1e-4) > 0.5)) return false;
+    }
+    return true;
+  };
+}
+
+// Where "Rooms" takes her: a standing spot and a heading for each room.
+export const ROOM_POSES = {
+  living: { label: 'Living room', x: 2.4, z: 6.9, yaw: 0.5 },
+  kitchen: { label: 'Kitchen', x: 7.6, z: 2.3, yaw: 0.25 },
+  bedroom: { label: 'Bedroom', x: 3.45, z: 3.0, yaw: 0.45 },
+  bath: { label: 'Bathroom', x: 5.25, z: 3.1, yaw: 0.0 },
+};
+
+// Practical lights: [x, y, z, range, color, zone, id]. Some start off and come on in a chapter.
 export const LIGHTS = [
-  [2.85, 0.95, 0.35, 2.6, '#FFD9B0', 0], // bedside lamp
-  [3.65, 1.2, 0.45, 2.0, '#F3E6FF', 0], // ring light
-  [5.2, 2.35, 2.0, 3.2, '#FFF1E0', 1], // bathroom ceiling
-  [7.3, 0.45, 0.9, 1.6, '#FFB070', 2], // oven glow
-  [8.3, 1.05, 7.4, 2.2, '#B8C4FF', 2], // monitor
-  [2.2, 1.5, 4.5, 3.6, '#FFE2C0', 2], // floor lamp
+  [2.75, 0.86, 0.3, 2.4, '#FFD9B0', 0, 'bedside'],
+  [3.65, 1.12, 0.42, 1.9, '#F3E6FF', 0, 'ring'],
+  [5.2, 2.35, 2.0, 3.2, '#FFF1E0', 1, 'bath'],
+  [7.3, 0.45, 0.85, 1.7, '#FFB070', 2, 'oven'],
+  [7.95, 1.18, 7.45, 2.2, '#B8C4FF', 2, 'monitor'],
+  [0.42, 1.5, 6.95, 3.4, '#FFE2C0', 2, 'floorlamp'],
 ];

@@ -13,7 +13,7 @@ export function makeBackingMaterial(color, u, side = THREE.FrontSide) {
     polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 6,
     vertexShader: `varying vec3 vN; varying float vD; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform vec3 uColor, uFogCol; uniform float uFogNear, uFogFar, uGlobalFade; varying vec3 vN; varying float vD;
-      void main(){ vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); vec3 c = uColor * (0.7 + 0.1 * n.y + 0.04 * n.z);
+      void main(){ vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); vec3 c = uColor * (0.8 + 0.06 * n.y + 0.03 * n.z);
         c = mix(c, uFogCol, smoothstep(uFogNear, uFogFar, vD) * 0.65); gl_FragColor = vec4(c * uGlobalFade, 1.0); }`,
   });
 }
@@ -32,6 +32,8 @@ export function makePointMaterial() {
     uRip: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -99, 0, -99)) },
     uFogCol: { value: new THREE.Color('#E9DDF5') }, uFogNear: { value: 4 }, uFogFar: { value: 13 },
     uPulse: { value: 0 }, uGlobalFade: { value: 1 }, uGlow: { value: 0 }, uOpacity: { value: 1 },
+    // close-ups: a finer layer of points inside a sphere replaces the coarse one (mode 1 coarse, -1 fine)
+    uHole: { value: new THREE.Vector4(0, 0, 0, 0) }, uHoleMode: { value: 1 },
   };
   const m = new THREE.ShaderMaterial({
     uniforms: u,
@@ -40,7 +42,8 @@ export function makePointMaterial() {
       attribute vec4 aA; // sun, ao, rnd, cat
       attribute vec3 aB; // emissive, zone, size
       attribute vec3 color;
-      uniform float uTime, uClock, uMotion, uDensity, uSize, uProj, uMaxPx, uFill, uYawVel, uFogNear, uFogFar, uPulse, uGlobalFade, uGlow, uOpacity;
+      uniform float uTime, uClock, uMotion, uDensity, uSize, uProj, uMaxPx, uFill, uYawVel, uFogNear, uFogFar, uPulse, uGlobalFade, uGlow, uOpacity, uHoleMode;
+      uniform vec4 uHole;
       uniform vec3 uSunDir, uSunCol, uSky, uGround, uCamVel, uCamRight, uFogCol;
       uniform vec4 uLPos[${MAX_LIGHTS}], uLCol[${MAX_LIGHTS}];
       uniform int uNL;
@@ -50,6 +53,9 @@ export function makePointMaterial() {
         float rnd = aA.z;
         if (rnd > uDensity) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
         vec4 wp = modelMatrix * vec4(position, 1.0);
+        float inside = 1.0 - smoothstep(uHole.w - 0.15, uHole.w, distance(wp.xyz, uHole.xyz));
+        float hole = uHoleMode > 0.0 ? 1.0 - inside : inside;
+        if (hole < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
         vec3 n = normalize(mat3(modelMatrix) * normal);
         float cat = aA.w;
         float sz = 1.0 + 0.1 * sin(uClock * 1.1 + rnd * 60.0) * uMotion;
@@ -70,7 +76,7 @@ export function makePointMaterial() {
         }
         drift += n * rip * 0.05;
         sz *= 1.0 + rip * 0.9 + uPulse * (0.25 + 0.25 * sin(uClock * 3.0 + rnd * 6.0));
-        wp.xyz += drift * uMotion;
+        wp.xyz += drift * uMotion * clamp(aB.z * 1.3, 0.1, 1.0); // small, fine things drift less
 
         // light
         float sun = aA.x, ao = aA.y;
@@ -92,7 +98,7 @@ export function makePointMaterial() {
         float dist = -mv.z;
         float f = smoothstep(uFogNear, uFogFar, dist);
         vCol = mix(c, uFogCol, f * 0.65);
-        vA = (1.0 - f * 0.5) * uGlobalFade * uOpacity * smoothstep(0.06, 0.2, dist);
+        vA = (1.0 - f * 0.5) * uGlobalFade * uOpacity * smoothstep(0.06, 0.2, dist) * hole;
         gl_Position = projectionMatrix * mv;
         gl_PointSize = clamp(uSize * aB.z * sz * uProj / max(dist, 0.05), 1.0, uMaxPx);
       }`,

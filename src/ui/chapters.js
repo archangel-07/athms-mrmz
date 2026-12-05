@@ -9,19 +9,9 @@ import { reveal, resolvePhoto, sparkle } from '../lib/fx.js';
 import { lace } from '../lib/lace.js';
 import { reduced } from '../lib/motion.js';
 import { photo, video, lightbox } from './photos.js';
-import { dotMat, HUE } from '../gl/material.js';
-import { state } from '../lib/state.js';
-import { LEMON_SVG } from './icons.js';
-import * as media from '../lib/media.js';
 
 const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const D = (s) => (reduced() ? Math.min(s, 0.35) : s);
-
-// where the lemon hides in each chapter card
-const LEMON_SPOT = {
-  c1: 'right:8px;top:8px', c2: 'left:46%;bottom:6px', c3: 'right:10px;top:46%', c4: 'left:8px;bottom:8px',
-  c5: 'right:48px;top:6px', c6: 'left:6px;top:36%', c7: 'right:8px;bottom:62px',
-};
 
 // ---------------------------------------------------------------- sheet
 function makeSheet(id, { action = ui.back } = {}) {
@@ -41,14 +31,6 @@ function makeSheet(id, { action = ui.back } = {}) {
   const stage = el.querySelector('.sheet__stage');
   const close = el.querySelector('.sheet__close');
   close.style.visibility = 'hidden';
-  // hidden lemon
-  if (!state.hasLemon(id)) {
-    const lem = document.createElement('button');
-    lem.type = 'button'; lem.className = 'lemon'; lem.innerHTML = LEMON_SVG; lem.setAttribute('aria-label', ui.lemonLabel);
-    lem.style.cssText = `position:absolute;${LEMON_SPOT[id]}`;
-    lem.addEventListener('click', () => { const r = lem.getBoundingClientRect(); window.__app.lemon(id, r.left + 22, r.top + 22); lem.remove(); });
-    el.append(lem);
-  }
   requestAnimationFrame(() => {
     el.classList.add('is-open');
     lace(el, { dur: 1000 });
@@ -149,7 +131,7 @@ function action(ctx, obj, off, label) {
     document.getElementById('app').append(b);
     const place = () => { const p = ctx.project(obj, off); b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`; };
     ctx.setTick(place); place();
-    const go = () => { const r = b.getBoundingClientRect(); ctx.dots.ripple(r.left + r.width / 2, r.top + r.height / 2, 1.2); const had = document.activeElement === b; b.remove(); ctx.setTick(null); ctx.app.onTap = null; res();
+    const go = () => { ctx.rip(ctx.app.worldPos(obj, off), 1.2); const had = document.activeElement === b; b.remove(); ctx.setTick(null); ctx.app.onTap = null; res();
       if (had) setTimeout(() => document.querySelector('.sheet .sheet__title, .note button')?.focus({ preventScroll: true }), 150); };
     b.addEventListener('click', go);
     ctx.app.onTap = go; // tapping the scene itself works too
@@ -157,10 +139,8 @@ function action(ctx, obj, off, label) {
   });
 }
 
-function burstAt(ctx, obj, off, amp = 1.2) { const p = ctx.project(obj, off); ctx.dots.ripple(p.x, p.y, amp); return p; }
-function scatterPulse(ctx, peak = 0.35, dur = 0.9) {
-  gsap.timeline().to(ctx.u.uScatterB, { value: peak, duration: dur * 0.3, ease: 'power2.out' }).to(ctx.u.uScatterB, { value: 0, duration: dur * 0.7, ease: 'sine.inOut' });
-}
+// a ripple through the points around an object (and its screen position, for sparkles)
+function burstAt(ctx, obj, off, amp = 1.2) { ctx.rip(ctx.app.worldPos(obj, off), amp); return ctx.project(obj, off); }
 
 // ---------------------------------------------------------------- chapters
 export async function runChapter(id, ctx) {
@@ -168,19 +148,19 @@ export async function runChapter(id, ctx) {
 }
 
 const SCRIPTS = {
-  async c1(ctx) { // fangs: pick up, chipped tooth wobbles, dots burst, photos resolve
+  async c1(ctx) { // fangs: pick up, the loose fang wobbles and drops onto the nightstand, photos resolve
     const f = ctx.objs.fangs;
     f.userData.restoreChip?.();
     const s = makeSheet('c1');
     const g = gallery(s.stage, CH.c1.photos);
-    await action(ctx, f, [0, 0.3, 0], 'pick them up');
+    await action(ctx, f, [0, 0.09, 0], 'pick them up');
     audio.play('plastic');
     const home = { y: f.position.y, ry: f.rotation.y };
-    gsap.to(f.position, { y: f.position.y + 0.9, duration: D(0.8), ease: 'back.out(1.6)' });
-    gsap.to(f.rotation, { y: 0, duration: D(0.8), ease: 'power2.out' });
+    gsap.to(f.position, { y: f.position.y + 0.2, duration: D(0.8), ease: 'back.out(1.6)' });
+    gsap.to(f.rotation, { y: 0.35, duration: D(0.8), ease: 'power2.out' });
     // shake: the loose fang wobbles more each time, then lets go and drops onto the nightstand
     const { chip, inner } = f.userData;
-    const home0 = { p: chip.position.clone(), r: chip.rotation.clone() };
+    const home0 = { p: chip.position.clone(), r: chip.rotation.clone(), s: chip.scale.clone() };
     const shake = gsap.timeline({ delay: D(0.7) });
     shake.to(f.rotation, { z: 0.12, duration: 0.07, yoyo: true, repeat: reduced() ? 1 : 7, ease: 'sine.inOut' }, 0);
     shake.to(chip.rotation, { z: 0.15, duration: 0.07, yoyo: true, repeat: 3, ease: 'sine.inOut' }, 0);
@@ -188,22 +168,21 @@ const SCRIPTS = {
     shake.add(() => audio.play('plastic', { volume: 0.4, rate: 1.15 }), 0.5);
     await wait(D(0.7) + 0.6);
     f.rotation.z = 0;
-    const root = ctx.apt.root;
-    root.attach(chip); // keep where it is in the world, then fall freely
-    const floor = 2.16; // nightstand top
+    ctx.apt.root.attach(chip); // keep where it is in the world, then fall freely
+    const floor = home.y + 0.008; // lands back on the book it was lying on
     const drop = chip.position.y - floor;
-    audio.play('fangdrop', { delay: Math.sqrt(drop / 9.8) * 0.9 });
+    audio.play('fangdrop', { delay: Math.sqrt(2 * drop / 9.8) });
     const fall = gsap.timeline();
-    fall.to(chip.position, { y: floor, duration: Math.max(0.3, Math.sqrt(2 * drop / 9.8) * 0.9), ease: 'power2.in' })
-      .to(chip.position, { y: floor + 0.18, duration: 0.14, ease: 'power2.out' })
-      .to(chip.position, { y: floor, duration: 0.14, ease: 'power2.in' })
-      .to(chip.position, { y: floor + 0.05, duration: 0.07, ease: 'power1.out' })
-      .to(chip.position, { y: floor, duration: 0.07, ease: 'power1.in' });
-    gsap.to(chip.position, { x: chip.position.x + 0.35, z: chip.position.z + 0.25, duration: fall.duration(), ease: 'power1.out' });
+    fall.to(chip.position, { y: floor, duration: Math.max(0.2, Math.sqrt(2 * drop / 9.8)), ease: 'power2.in' })
+      .to(chip.position, { y: floor + 0.035, duration: 0.09, ease: 'power2.out' })
+      .to(chip.position, { y: floor, duration: 0.09, ease: 'power2.in' })
+      .to(chip.position, { y: floor + 0.01, duration: 0.05, ease: 'power1.out' })
+      .to(chip.position, { y: floor, duration: 0.05, ease: 'power1.in' });
+    gsap.to(chip.position, { x: chip.position.x + 0.05, z: chip.position.z + 0.06, duration: fall.duration(), ease: 'power1.out' });
     gsap.to(chip.rotation, { x: Math.PI / 2, z: 1.2, duration: fall.duration() * 0.6, ease: 'power1.in' });
-    f.userData.restoreChip = () => { gsap.killTweensOf([chip.position, chip.rotation]); inner.add(chip); chip.position.copy(home0.p); chip.rotation.copy(home0.r); };
+    f.userData.restoreChip = () => { gsap.killTweensOf([chip.position, chip.rotation]); inner.add(chip); chip.position.copy(home0.p); chip.rotation.copy(home0.r); chip.scale.copy(home0.s); };
     await wait(D(1.0));
-    const p = burstAt(ctx, f, [0, 0, 0], 1.4); scatterPulse(ctx, 0.3);
+    const p = burstAt(ctx, f, [0, 0.02, 0], 1.4);
     audio.play('sparkle', { volume: 0.4 }); sparkle(p.x, p.y, 5, 40);
     s.text();
     await g.ready().catch(() => {}); g.reveal(0.4);
@@ -215,43 +194,45 @@ const SCRIPTS = {
     // the fang stays on the nightstand; it goes back next time the chapter opens
   },
 
-  async c2(ctx) { // oven: door opens, steam rises as dots, the brownie is presented
+  async c2(ctx) { // oven: door opens, steam rises as points, the brownie is presented
     const o = ctx.objs.oven;
     const { door, dish, inner } = o.userData;
     const s = makeSheet('c2');
-    await action(ctx, o, [0, 2.0, 1.4], 'open the oven');
+    await action(ctx, o, [0, 0.62, 0.32], 'open the oven');
     audio.play('oven');
     gsap.to(door.rotation, { x: 1.45, duration: D(1.1), ease: 'power2.out' });
-    gsap.to(inner.uniforms.uGlow, { value: 0.45, duration: 1.2 });
+    gsap.to(ctx.U(inner).uGlow, { value: 0.5, duration: 1.2 });
+    ctx.light('oven', 1, 1.2);
     audio.play('sizzle', { delay: 0.4 });
-    // steam: little dot puffs rising out of the oven
+    // steam: little point puffs rising out of the oven
     const puffs = [];
-    const root = ctx.apt.root;
-    const base = ctx.app.worldPos(dish, [0, 0.5, 0]);
-    for (let i = 0; i < (reduced() ? 4 : 16); i++) {
-      const m = dotMat({ base: 0.97, hue: 'cream' });
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.14 + Math.random() * 0.12, 8, 6), m);
-      puff.position.copy(base).add(new THREE.Vector3((Math.random() - 0.5) * 1, 0, 0.6 + Math.random() * 0.6));
-      root.add(puff); puffs.push(puff);
+    const base = ctx.app.worldPos(dish, [0, 0.12, 0.25]);
+    for (let i = 0; i < (reduced() ? 4 : 14); i++) {
+      const pf = ctx.puff({ color: '#FFF4E6', size: 0.012, r: 0.04 + Math.random() * 0.03 });
+      pf.obj.position.copy(base).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.05, Math.random() * 0.15));
+      puffs.push(pf);
       const dl = 0.5 + i * 0.12;
-      gsap.to(puff.position, { y: puff.position.y + 3 + Math.random() * 1.5, x: puff.position.x + (Math.random() - 0.5) * 1.2, duration: D(2.4), delay: dl, ease: 'sine.out' });
-      gsap.fromTo(puff.scale, { x: 0.3, y: 0.3, z: 0.3 }, { x: 1.6, y: 1.6, z: 1.6, duration: D(2.4), delay: dl });
-      gsap.to(m.uniforms.uOpacity, { value: 0, duration: 1, delay: dl + 1.6 });
+      gsap.to(pf.obj.position, { y: pf.obj.position.y + 0.55 + Math.random() * 0.35, x: pf.obj.position.x + (Math.random() - 0.5) * 0.3, duration: D(2.4), delay: dl, ease: 'sine.out' });
+      gsap.fromTo(pf.obj.scale, { x: 0.4, y: 0.4, z: 0.4 }, { x: 2.2, y: 2.2, z: 2.2, duration: D(2.4), delay: dl });
+      gsap.fromTo(pf.u.uOpacity, { value: 0 }, { value: 0.8, duration: 0.4, delay: dl });
+      gsap.to(pf.u.uOpacity, { value: 0, duration: 1, delay: dl + 1.4 });
     }
     s.text(undefined, 0.6);
     await wait(D(1.8));
-    gsap.to(dish.position, { z: dish.position.z + 1.3, y: dish.position.y + 0.25, duration: D(1), ease: 'power2.out' });
+    gsap.to(dish.position, { z: dish.position.z + 0.36, y: dish.position.y + 0.06, duration: D(1), ease: 'power2.out' });
     await wait(D(1.1));
     audio.play('ding');
     audio.play('yes', { delay: 1.1, volume: 0.4 }); // brownie reveal
-    const p = burstAt(ctx, dish, [0, 0.4, 0], 0.7);
+    const p = burstAt(ctx, dish, [0, 0.08, 0], 0.7);
     sparkle(p.x, p.y, 4, 30);
     await wait(D(1.4));
     s.showClose();
     await s.done;
-    puffs.forEach((pf) => { root.remove(pf); pf.geometry.dispose(); });
+    puffs.forEach((pf) => pf.dispose());
     gsap.to(door.rotation, { x: 0, duration: 0.7, ease: 'power2.inOut' });
-    gsap.to(inner.uniforms.uGlow, { value: 0, duration: 0.7 });
+    gsap.to(dish.position, { z: dish.position.z - 0.36, y: dish.position.y - 0.06, duration: 0.6, ease: 'power2.inOut' });
+    gsap.to(ctx.U(inner).uGlow, { value: 0, duration: 0.7 });
+    ctx.light('oven', 0, 0.7);
   },
 
   async c3(ctx) { // red panda: letterboard tiles click in, yes chime, then the photo
@@ -260,25 +241,25 @@ const SCRIPTS = {
     s.stage.append(board);
     const lb = ctx.objs.letterboard.userData.rows;
     const mei = ctx.objs.mei.userData.body;
-    let tile = 0;
     const rows = CH.c3.board.map(() => { const r = document.createElement('div'); r.className = 'board__row'; board.append(r); return r; });
+    lb.forEach((r) => { r.scale.x = 0.001; });
     await wait(D(0.6));
     for (let ri = 0; ri < CH.c3.board.length; ri++) {
       const word = CH.c3.board[ri];
       for (const ch of word) {
-        const t = document.createElement('span'); t.className = 'tile'; t.textContent = ch === ' ' ? ' ' : ch; t.setAttribute('aria-hidden', 'true');
+        const t = document.createElement('span'); t.className = 'tile'; t.textContent = ch === ' ' ? ' ' : ch; t.setAttribute('aria-hidden', 'true');
         rows[ri].append(t);
         if (ch !== ' ') { audio.play('tile', { rate: 0.9 + Math.random() * 0.25, volume: 0.5 }); gsap.fromTo(t, { y: -10, opacity: 0 }, { y: 0, opacity: 1, duration: 0.18, ease: 'back.out(3)' }); }
-        tile++;
         await wait(reduced() ? 0.02 : 0.11);
       }
-      gsap.to(lb[ri].scale, { x: 1, duration: 0.4, ease: 'power2.out' });
+      if (lb[ri]) gsap.to(lb[ri].scale, { x: 1, duration: 0.4, ease: 'power2.out' });
     }
     await wait(D(0.5));
     audio.play('yes');
-    gsap.fromTo(mei.position, { y: 0.88 }, { y: 1.6, duration: 0.28, yoyo: true, repeat: 3, ease: 'power2.out' });
+    const y0 = mei.position.y;
+    gsap.fromTo(mei.position, { y: y0 }, { y: y0 + 0.07, duration: 0.28, yoyo: true, repeat: 3, ease: 'power2.out' });
     const r = board.getBoundingClientRect(); sparkle(r.left + r.width / 2, r.top + r.height / 2, 6, 70);
-    burstAt(ctx, ctx.objs.letterboard, [0, 0, 0], 1);
+    burstAt(ctx, ctx.objs.letterboard, [0, 0.15, 0], 1);
     s.text();
     await wait(D(2.2));
     await gsap.to(board, { opacity: 0, scale: 0.92, duration: 0.4 });
@@ -296,18 +277,18 @@ const SCRIPTS = {
     const g = gallery(s.stage, CH.c4.photos);
     await wait(D(0.6));
     audio.play('thump', { volume: 0.5 });
-    gsap.to(sp.userData.body.rotation, { z: -0.28, duration: D(1.1), ease: 'sine.inOut' });
-    gsap.to(mei.userData.body.rotation, { z: 0.24, duration: D(1.1), ease: 'sine.inOut', delay: 0.15 });
+    gsap.to(sp.userData.body.rotation, { z: 0.26, duration: D(1.1), ease: 'sine.inOut' });
+    gsap.to(mei.userData.body.rotation, { z: -0.22, duration: D(1.1), ease: 'sine.inOut', delay: 0.15 });
     await wait(D(1.2));
     const land = ctx.app.worldPos(sp, [0, 0, 0]).lerp(ctx.app.worldPos(mei, [0, 0, 0]), 0.5);
     rose.visible = true;
-    rose.position.set(land.x, land.y + 6, land.z + 0.9);
-    rose.rotation.set(0, 0, 0.9);
-    gsap.to(rose.position, { y: land.y + 0.2, duration: D(0.9), ease: 'bounce.out' });
-    gsap.to(rose.rotation, { z: 1.35, duration: D(0.9), ease: 'power2.out' });
+    rose.position.set(land.x + 0.18, land.y + 0.9, land.z + 0.3);
+    rose.rotation.set(0, 0.3, 0.9);
+    gsap.to(rose.position, { y: land.y + 0.03, duration: D(0.9), ease: 'bounce.out' });
+    gsap.to(rose.rotation, { z: Math.PI / 2 - 0.05, duration: D(0.9), ease: 'power2.out' });
     await wait(D(0.75));
     audio.play('thump'); audio.play('fanfare', { delay: 0.2 });
-    const p = burstAt(ctx, rose, [0, 0.8, 0], 1); sparkle(p.x, p.y, 5, 36);
+    const p = burstAt(ctx, rose, [0, 0.3, 0], 1); sparkle(p.x, p.y, 5, 36);
     s.text();
     await g.ready().catch(() => {}); g.reveal(0.4);
     await wait(D(2.2));
@@ -317,28 +298,28 @@ const SCRIPTS = {
 
   async c5(ctx) { // tub: tap the curtain, two silhouettes shake with laughter, water ripples, "what if" cards
     const t = ctx.objs.tub;
-    const { sil, silMat, water, curtain } = t.userData;
+    const { sil, water, curtain } = t.userData;
+    const silU = sil.flatMap((p) => ctx.Us(p)).map((u) => u.uOpacity);
     const s = makeSheet('c5');
-    await action(ctx, curtain, [0, 0.4, 0.2], 'tap the curtain');
+    await action(ctx, curtain, [0, 0.15, 0.05], 'tap the curtain');
     audio.play('curtain');
     audio.play('drip', { delay: 0.7 });
-    gsap.to(silMat.uniforms.uOpacity, { value: 0.35, duration: D(0.9) });
-    gsap.fromTo(curtain.rotation, { y: 0 }, { y: 0.04, duration: 0.3, yoyo: true, repeat: 1 });
+    gsap.to(silU, { value: 0.5, duration: D(0.9) });
+    gsap.fromTo(curtain.rotation, { y: 0 }, { y: 0.03, duration: 0.3, yoyo: true, repeat: 1 });
     await wait(D(0.8));
     if (!reduced()) sil.forEach((p, i) => {
-      gsap.to(p.position, { y: p.position.y + 0.12, duration: 0.09, yoyo: true, repeat: 30, ease: 'sine.inOut', delay: i * 0.05 });
+      gsap.to(p.position, { y: p.position.y + 0.025, duration: 0.09, yoyo: true, repeat: 30, ease: 'sine.inOut', delay: i * 0.05 });
       gsap.to(p.rotation, { z: 0.08 * (i ? 1 : -1), duration: 0.16, yoyo: true, repeat: 16, ease: 'sine.inOut' });
     });
     // ripples across the water
     let n = 0;
     const rip = setInterval(() => {
-      const p = ctx.project(water, [(Math.random() - 0.5) * 3.6, (Math.random() - 0.5) * 1.2, 0]);
-      ctx.dots.ripple(p.x, p.y, 0.6 + Math.random() * 0.4);
+      ctx.rip(ctx.app.worldPos(water, [(Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.4, 0]), 0.6 + Math.random() * 0.4);
       if (++n > 7) clearInterval(rip);
     }, reduced() ? 2000 : 420);
     // floating "what if" cards
     CH.c5.whatifs.forEach((w, i) => setTimeout(() => {
-      const p = ctx.project(t, [-2.0 + i * 0.8, 4.0 + (i % 2) * 0.7, 1.5]);
+      const p = ctx.project(t, [-0.55 + i * 0.27, 1.35 + (i % 2) * 0.18, 0.5]);
       const card = document.createElement('div'); card.className = 'whatif'; card.textContent = w; card.setAttribute('aria-hidden', 'true');
       card.style.left = `${Math.min(innerWidth - 80, Math.max(80, p.x))}px`; card.style.top = `${Math.max(90, p.y)}px`;
       document.getElementById('fx').append(card);
@@ -351,7 +332,7 @@ const SCRIPTS = {
     s.showClose();
     await s.done;
     clearInterval(rip);
-    gsap.to(silMat.uniforms.uOpacity, { value: 0, duration: 0.6 });
+    gsap.to(silU, { value: 0, duration: 0.6 });
   },
 
   async c6(ctx) { // clock: hands sweep through three weekends; dotted road out (hopeful) and back (quiet)
@@ -367,7 +348,7 @@ const SCRIPTS = {
       gsap.to(minute.rotation, { z: minute.rotation.z - Math.PI * 2 * 3, duration: D(1.1), ease: 'power1.inOut' });
       gsap.to(hour.rotation, { z: hour.rotation.z - Math.PI * 2 * 0.25, duration: D(1.1), ease: 'power1.inOut' });
       await wait(D(1.15));
-      burstAt(ctx, ctx.objs.clock, [0, 0, 0.2], 0.5);
+      burstAt(ctx, ctx.objs.clock, [0, 0, 0.05], 0.5);
       if (g.mode === 'pager') g.show(i); else if (i === 0) g.reveal(0.5);
       await wait(D(i === 2 ? 0.6 : 1.4));
     }
@@ -378,18 +359,19 @@ const SCRIPTS = {
     await s.done;
   },
 
-  async c7(ctx) { // mirror: the ring light comes on, dots assemble her smirk
+  async c7(ctx) { // mirror: the ring light comes on, her smirk resolves
     const m = ctx.objs.mirror;
-    const { lightMat } = m.userData;
+    const ringU = ctx.U(m.userData.ring);
     const s = makeSheet('c7', { action: ui.keepGoing });
     s.el.querySelector('.sheet__num').textContent = 'Chapter 7, the last one';
-    await action(ctx, m, [0, 2.0, 0], 'turn the light on');
-    window.__app.mirrorShimmer?.kill();
+    await action(ctx, m, [0, 0.36, 0], 'turn the light on');
+    ctx.app.mirrorShimmer?.kill(); ctx.app.mirrorShimmer = null;
     audio.play('hum');
-    gsap.fromTo(lightMat.uniforms.uGlow, { value: 0 }, { value: 0.85, duration: D(1.4), ease: 'power2.out' });
+    gsap.fromTo(ringU.uGlow, { value: 0 }, { value: 1.1, duration: D(1.4), ease: 'power2.out' });
+    ctx.light('ring', 1.4, 1.4);
     audio.stopSong(); audio.playSong('mirror');
     await wait(D(1.2));
-    const p = burstAt(ctx, m, [0, 2.0, 0], 1.3); scatterPulse(ctx, 0.45, 1.6);
+    const p = burstAt(ctx, m, [0, 0.36, 0], 1.3);
     const g = gallery(s.stage, CH.c7.photos);
     await g.ready().catch(() => {});
     audio.play('chime');
@@ -445,26 +427,25 @@ function makeNote(id) {
 export async function runLittle(id, ctx) { return LITTLE[id](ctx); }
 
 const LITTLE = {
-  async a(ctx) { // Bink bottle: the drink pours in as dots
+  async a(ctx) { // Bink bottle: the coffee pours in
     const b = ctx.objs.bink;
     const { fill } = b.userData;
     const n = makeNote('a');
     audio.play('pour');
     const drops = [];
-    const top = ctx.app.worldPos(b, [0, 2.6, 0]);
+    const top = ctx.app.worldPos(b, [0, 0.2, 0]);
     for (let i = 0; i < (reduced() ? 0 : 10); i++) {
-      const m = dotMat({ base: 0.4 });
-      const d = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), m);
-      d.position.copy(top).add(new THREE.Vector3(0.18, 0.6, 0.05)); ctx.apt.root.add(d); drops.push(d);
-      gsap.to(d.position, { y: top.y - 0.9, duration: 0.5, delay: i * 0.13, ease: 'power2.in', onComplete: () => { m.uniforms.uOpacity.value = 0; } });
+      const d = ctx.puff({ color: '#5A3422', size: 0.007, r: 0.008, n: 10, additive: false });
+      d.obj.position.copy(top).add(new THREE.Vector3(0.0, 0.18, 0)); drops.push(d);
+      gsap.to(d.obj.position, { y: top.y - 0.05, duration: 0.45, delay: i * 0.13, ease: 'power2.in', onComplete: () => { d.u.uOpacity.value = 0; } });
     }
-    gsap.fromTo(fill.scale, { y: 0.001 }, { y: 1.05, duration: D(1.6), ease: 'sine.inOut' });
+    gsap.fromTo(fill.scale, { y: 0.001 }, { y: 0.13, duration: D(1.6), ease: 'sine.inOut' });
     n.text();
     await wait(D(1.5));
     audio.play('ice');
-    burstAt(ctx, b, [0, 1.0, 0], 0.6);
+    burstAt(ctx, b, [0, 0.12, 0], 0.6);
     await n.done;
-    drops.forEach((d) => { ctx.apt.root.remove(d); d.geometry.dispose(); });
+    drops.forEach((d) => d.dispose());
   },
 
   async b(ctx) { // tulips bloom one at a time
@@ -486,21 +467,24 @@ const LITTLE = {
   },
 
   async c(ctx) { // gaming desk: screen flickers on, keyboard glows lilac and burgundy
-    const { screenMat, lapScreen, keys } = ctx.objs.gaming.userData;
+    const { screen, lapScreen, keys } = ctx.objs.gaming.userData;
+    const sU = ctx.U(screen).uGlow, lU = ctx.U(lapScreen).uGlow, kU = keys.map((k) => ctx.U(k).uGlow);
     const n = makeNote('c');
     audio.play('keys');
+    ctx.light('monitor', 1, 0.8);
     // a gentle flicker, well under 3 per second
-    gsap.timeline().to(screenMat.uniforms.uGlow, { value: 0.5, duration: 0.18 }).to(screenMat.uniforms.uGlow, { value: 0.2, duration: 0.35 }).to(screenMat.uniforms.uGlow, { value: 0.62, duration: 0.4 });
-    gsap.to(lapScreen.uniforms.uGlow, { value: 0.5, duration: 0.8, delay: 0.3 });
+    gsap.timeline().to(sU, { value: 0.5, duration: 0.18 }).to(sU, { value: 0.2, duration: 0.35 }).to(sU, { value: 0.62, duration: 0.4 });
+    gsap.to(lU, { value: 0.5, duration: 0.8, delay: 0.3 });
     let k = 0;
     const wave = setInterval(() => {
-      keys.forEach((m, i) => { m.uniforms.uHue.value = (i + k) % 2 ? HUE.burgundy : HUE.neutral; m.uniforms.uGlow.value = 0.25 + 0.25 * ((i + k) % 3 === 0); });
+      kU.forEach((u, i) => { u.value = 0.15 + 0.55 * ((i + k) % 3 === 0); });
       k++;
     }, reduced() ? 2000 : 450);
     n.text();
     await wait(D(0.8)); audio.play('keys', { delay: 0.3, volume: 0.5 });
     await n.done;
     clearInterval(wave);
+    kU.forEach((u) => gsap.to(u, { value: 0.2, duration: 0.6 }));
   },
 
   async d(ctx) { // photobooth board: the strips on the wall flutter one by one; the card holds the two clips + the tray
@@ -517,7 +501,7 @@ const LITTLE = {
       audio.play('shutter', { volume: 0.35, rate: 1 + i * 0.03 });
       await wait(reduced() ? 0.05 : 0.22);
     }
-    burstAt(ctx, ctx.objs.cork, [0, 0, 0.2], 0.6);
+    burstAt(ctx, ctx.objs.cork, [0, 0, 0.05], 0.6);
     await n.done;
   },
 };

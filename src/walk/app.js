@@ -1,19 +1,32 @@
-// Walkable apartment (spike): world-space points, true color, real light, walking.
+// The walkable apartment: world-space points, true color, real light, walking.
+// Walk up to something (it glows and gets a label), tap it or press E: the
+// camera glides to that chapter's view, the chapter plays, and the camera
+// glides back to exactly where she stood.
 import * as THREE from 'three';
+import gsap from 'gsap';
 import { Howler } from 'howler';
-import { buildShell, buildBlockout, LIGHTS, H, roomOf } from './world.js';
+import { buildShell, buildApartment, makeKeep, ROOM_POSES, LIGHTS, H, roomOf } from './world.js';
 import * as audio from '../audio/audio.js';
 import { makePointMaterial, makeBackingMaterial, MAX_LIGHTS } from './pointmat.js';
 import { sampleMesh, weightedArea, bakeShadow, lightFns } from './points.js';
 import { Post } from './post.js';
 import { Walker } from './controls.js';
-import { makeReactor, testTone } from './react.js';
+import { makeReactor } from './react.js';
 import { reduced } from '../lib/motion.js';
+import { state, ALL, CHAPTERS, LITTLE } from '../lib/state.js';
+import { sparkle, lemonNote } from '../lib/fx.js';
+import { ui, lemons as LEMON, chapters as CH, little as LT } from '../content/copy.js';
+import { openTextView } from '../ui/textview.js';
+import { runChapter, runLittle } from '../ui/chapters.js';
+import { openLetter } from '../ui/letter.js';
+import * as media from '../lib/media.js';
 
 THREE.ColorManagement.enabled = false;
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
 const WINDOWS = [[1.75, 0], [8.0, 0], [4.9, 8]]; // window centres (x, z)
+const START = { x: 1.65, z: 7.3, yaw: -0.35 }; // just inside the front door, looking into the living room
+const V = new THREE.Vector3();
 
 export async function start() {
   const canvas = $('#gl');
@@ -21,73 +34,107 @@ export async function start() {
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     if (!renderer.capabilities.isWebGL2) throw new Error('webgl2 needed');
-  } catch (e) { console.warn('WebGL unavailable', e); const m = await import('../app.js'); m.fallback(); return; }
+  } catch (e) { console.warn('WebGL unavailable', e); fallback(); return; }
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fallback(); }, { once: true });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setClearColor('#E9DDF5', 1);
   const app = new Walk(renderer);
   window.__walk = app;
+  window.__state = state;
   await app.init();
+}
+
+export function fallback() {
+  document.body.classList.remove('is-night');
+  $('#gl').style.display = 'none';
+  $('#readtext').hidden = true;
+  openTextView({ fallback: true });
 }
 
 class Walk {
   constructor(renderer) {
     this.r = renderer;
     this.phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+    this.touch = matchMedia('(pointer: coarse)').matches;
     this.budget = +(params.get('pts') || (this.phone ? 120000 : 250000));
     this.maxDpr = Math.min(devicePixelRatio || 1, this.phone ? 1.5 : 2);
     this.dpr = this.maxDpr;
     this.scene = new THREE.Scene();
-    this.cam = new THREE.PerspectiveCamera(70, 1, 0.05, 40);
+    this.cam = new THREE.PerspectiveCamera(70, 1, 0.03, 40);
     this.mat = makePointMaterial();
     this.u = this.mat.uniforms;
     this.post = new Post(renderer, { samples: 4, blurPasses: this.phone ? 1 : 3 });
     this.clock = 0; this.t = 0; this.last = performance.now();
     this.ripI = 0; this.frames = []; this.density = 1;
+    this.mode = 'boot';
+    this.view = { ox: 0, oy: 0 };
+    this.target = null; this.frame = 0;
   }
 
   async init() {
     const { root, colliders } = buildShell();
-    this.objs = buildBlockout(root, colliders);
+    this.root = root;
+    const apt = buildApartment(root, colliders);
+    this.objs = apt.objs; this.spots = apt.spots; this.lemonObjs = apt.lemons;
     this.colliders = colliders;
     this.scene.add(root);
     root.updateMatrixWorld(true);
+    this.snapshot();
+
+    // which group each mesh belongs to: a spot (chapter object) or a lemon
+    for (const [id, s] of Object.entries(this.spots)) for (const k of [s.obj, ...(s.also || [])]) this.objs[k].traverse((o) => { o.userData.spot = id; });
+    for (const [id, l] of Object.entries(this.lemonObjs)) l.traverse((o) => { o.userData.lemonId = id; });
     const meshes = []; root.traverse((o) => { if (o.isMesh) meshes.push(o); });
     this.meshes = meshes;
+    this.walls = meshes.filter((m) => m.userData.look.kind === 'wall');
 
     // sun shadow, baked once into each point
     const sunDir = this.u.uSunDir.value;
     const shadowAt = bakeShadow(this.r, this.scene, meshes, sunDir, this.phone ? 1024 : 2048);
     const light = lightFns(shadowAt, colliders, H);
-    const perM2 = this.budget / weightedArea(meshes);
+    const keep = makeKeep(colliders);
+    const perM2 = this.budget / weightedArea(meshes, keep);
+    this.keep = keep; this.lightFn = light; this.perM2 = perM2;
     this.baseSize = 1.05 / Math.sqrt(perM2);
+    // spots and lemons share one material per group (so the whole thing glows
+    // together); 'own' parts (screens, the ring light, silhouettes) get their own copy
+    this.groupU = {};
+    const groupMat = (key) => {
+      if (!this.groupU[key]) { const m = this.mat.clone(); m.uniforms = { ...this.u, uPulse: { value: 0 } }; this.groupU[key] = m; }
+      return this.groupU[key];
+    };
     let total = 0;
-    const interactive = new Set(['bed', 'nightstand', 'vanity', 'ring', 'tub', 'curtain', 'counter', 'fridge', 'couch', 'desk', 'monitor', 'shelf', 'lamp', 'plant']);
     for (const m of meshes) {
-      const id = Object.entries(this.objs).find(([, o]) => o === m)?.[0];
-      let mat = this.mat;
-      if (id && interactive.has(id)) { mat = this.mat.clone(); mat.uniforms = { ...this.u, uPulse: { value: 0 } }; m.userData.id = id; }
-      const pts = sampleMesh(m, perM2, mat, light);
+      const lk = m.userData.look, key = m.userData.spot || (m.userData.lemonId && `lemon:${m.userData.lemonId}`);
+      let mat = key ? groupMat(key) : this.mat;
+      if (lk.own) { const base = mat; mat = base.clone(); mat.uniforms = { ...base.uniforms, uGlow: { value: 0 }, uOpacity: { value: lk.fade ? 0 : 1 } }; }
+      const pts = sampleMesh(m, perM2, mat, light, keep);
       total += pts.userData.count;
       m.userData.pts = pts;
+      if (lk.fade) { mat.depthTest = false; pts.renderOrder = 4; } // silhouettes show through the frosted curtain
+      // dim solid surfaces behind the points (glass, glowing and fading parts stay points only)
+      if (lk.emissive < 0.3 && !lk.own && lk.kind !== 'glass') m.material = makeBackingMaterial(lk.color, this.u, lk.side === 2 ? THREE.DoubleSide : THREE.FrontSide);
     }
     this.total = total;
-    // dim solid surfaces behind the dots (glass and emissive shades stay dots only)
-    for (const m of meshes) { const lk = m.userData.look; if (!lk.emissive && lk.kind !== 'glass') m.material = makeBackingMaterial(lk.color, this.u); }
+    this.boothPhotos();
 
-    // practical lights (all on desktop, the three nearest on phones)
-    this.lights = LIGHTS.map(([x, y, z, range, col, zone]) => ({ p: new THREE.Vector3(x, y, z), range, col: new THREE.Color(col), zone }));
+    // practical lights (all on desktop, the three nearest on phones); k = how far on
+    this.lights = LIGHTS.map(([x, y, z, range, col, zone, id]) => ({ id, p: new THREE.Vector3(x, y, z), range, col: new THREE.Color(col), zone, k: id === 'ring' || id === 'oven' ? 0 : id === 'monitor' ? 0.35 : 1 }));
+    this.lightK0 = Object.fromEntries(this.lights.map((l) => [l.id, l.k]));
     this.motes();
     this.sparkles();
 
-    this.walker = new Walker(this.cam, this.r.domElement, colliders);
+    this.walker = new Walker(this.cam, this.r.domElement, colliders, START);
     this.walker.reduced = reduced();
     this.walker.onTap = (x, y) => this.tap(x, y);
-    this.walker.onFirstMove = () => this.hint?.classList.add('is-gone');
+    this.walker.onFirstMove = () => this.hintEl?.classList.add('is-gone');
     // footsteps: wood everywhere, tile in the bathroom; feet alternate left and right
     this.walker.onStep = (foot, pace) => {
       const p = this.walker.pos, tile = roomOf(p.x, p.y) === 'bath';
       audio.play(tile ? 'step_tile' : 'step_wood', { volume: (tile ? 0.2 : 0.24) * (0.55 + 0.45 * pace), pan: foot ? 0.12 : -0.12 });
     };
+    // taps on the scene during a chapter ("pick them up" also works by tapping the object)
+    this.r.domElement.addEventListener('click', () => { if (this.mode === 'chapter' && this.onTap) this.onTap(); });
     this.ui();
 
     try { this.react = makeReactor(Howler.ctx, Howler.masterGain); } catch (e) { console.warn('no analyser', e); }
@@ -97,43 +144,501 @@ class Walk {
     requestAnimationFrame(this.loop);
     audio.roomTones();
     audio.play('handle', { volume: 0.5, delay: 0.4 }); // she has just come in the front door
-    dispatchEvent(new Event('ofy:hub'));
+    this.enterWalk();
   }
 
+  // Every object's starting transform, so the final button can put the apartment back.
+  snapshot() {
+    this.home = [];
+    this.root.traverse((o) => this.home.push({ o, parent: o.parent, p: o.position.clone(), r: o.rotation.clone(), s: o.scale.clone(), v: o.visible }));
+  }
+  restore() {
+    for (const h of this.home) { if (h.o.parent !== h.parent) h.parent.add(h.o); h.o.position.copy(h.p); h.o.rotation.copy(h.r); h.o.scale.copy(h.s); h.o.visible = h.v; }
+    for (const m of this.meshes) { const u = m.userData.pts?.material.uniforms; if (u && m.userData.look.own) { u.uGlow.value = 0; u.uOpacity.value = m.userData.look.fade ? 0 : 1; } }
+    for (const l of this.lights) l.k = this.lightK0[l.id];
+    delete this.objs.fangs.userData.restoreChip;
+  }
+
+  // The eight real photobooth strips, in true color on their paper quads.
+  boothPhotos() {
+    const strips = this.objs.cork.userData.strips;
+    strips.forEach((s) => {
+      const { key, w, h } = s.userData;
+      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.86, 0.86, 0.86), transparent: true, opacity: 0 });
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.004, h - 0.004), m);
+      q.position.set(0, -h / 2 - 0.006, 0.0016);
+      s.add(q);
+      media.url(key).then((url) => new THREE.TextureLoader().loadAsync(url)).then((tex) => {
+        tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 4;
+        m.map = tex; m.needsUpdate = true; gsap.to(m, { opacity: 1, duration: 0.8 });
+      }).catch(() => {});
+    });
+  }
+
+  // ---------------------------------------------------------------- ui
+  ui() {
+    const app = $('#app');
+    this.hintEl = document.createElement('p'); this.hintEl.className = 'walk-hint';
+    this.hintEl.textContent = this.touch ? 'Drag to look, stick to move.' : 'Click to look around, WASD or arrows to walk.';
+    this.label = document.createElement('button'); this.label.type = 'button'; this.label.className = 'walk-label'; this.label.hidden = true; this.label.tabIndex = -1;
+    this.label.addEventListener('click', (e) => { e.stopPropagation(); this.activate(this.target); });
+    app.append(this.hintEl, this.label);
+    if (params.has('debug')) { this.dbgText = document.createElement('div'); this.dbgText.className = 'walk-dbg'; app.append(this.dbgText); }
+
+    // a hint line for the mirror and friends
+    const hint = document.createElement('p'); hint.className = 'hint is-hidden'; hint.setAttribute('aria-live', 'polite');
+    app.append(hint);
+    let ht = null;
+    this.hint = (text, ms = 5200) => {
+      clearTimeout(ht);
+      if (!text) { hint.classList.add('is-hidden'); return; }
+      hint.textContent = text; hint.classList.remove('is-hidden');
+      if (ms) ht = setTimeout(() => hint.classList.add('is-hidden'), ms);
+    };
+
+    // medallions
+    const medals = document.createElement('nav');
+    medals.className = 'medals'; medals.hidden = true; medals.setAttribute('aria-label', ui.medalsLabel);
+    const list = document.createElement('ol'); list.style.cssText = 'display:contents;list-style:none;margin:0;padding:0';
+    this.medalEls = {};
+    ALL.forEach((id, i) => {
+      if (i === CHAPTERS.length) { const sep = document.createElement('li'); sep.className = 'medals__sep'; sep.setAttribute('aria-hidden', 'true'); list.append(sep); }
+      const li = document.createElement('li'); li.style.display = 'contents';
+      const svg = medalSVG(); svg.classList.add('medal'); svg.setAttribute('role', 'img'); li.append(svg);
+      this.medalEls[id] = { svg, name: CH[id]?.title || LT[id]?.title };
+      list.append(li);
+    });
+    medals.append(list);
+    const count = document.createElement('span'); count.className = 'medals__count'; medals.append(count);
+    app.append(medals);
+    this.medals = medals; this.medalCount = count;
+
+    // keyboard path: every spot as a button (Tab to it, Enter to open), and the rooms
+    const nav = document.createElement('nav'); nav.className = 'walk-spots'; nav.setAttribute('aria-label', 'Things in the apartment'); nav.hidden = true;
+    this.spotBtns = {};
+    for (const [id, s] of Object.entries(this.spots)) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'walk-spot'; b.textContent = s.label;
+      b.addEventListener('click', () => this.openSpot(id));
+      nav.append(b); this.spotBtns[id] = b;
+    }
+    app.append(nav); this.spotNav = nav;
+
+    const hud = $('#hud');
+    const rooms = document.createElement('button'); rooms.type = 'button'; rooms.className = 'hud__btn'; rooms.id = 'rooms'; rooms.hidden = true;
+    rooms.setAttribute('aria-haspopup', 'true'); rooms.setAttribute('aria-expanded', 'false');
+    rooms.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10v8.5h11V10"/><path d="M10.5 18.5v-4.5h3v4.5"/></svg><span class="hud__label">Rooms</span>';
+    hud.prepend(rooms);
+    const menu = document.createElement('div'); menu.className = 'rooms-menu'; menu.hidden = true; menu.setAttribute('role', 'menu');
+    for (const [id, r] of Object.entries(ROOM_POSES)) {
+      const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = r.label;
+      b.addEventListener('click', () => { closeMenu(); this.goRoom(id); });
+      menu.append(b);
+    }
+    app.append(menu);
+    const closeMenu = () => { menu.hidden = true; rooms.setAttribute('aria-expanded', 'false'); };
+    rooms.addEventListener('click', (e) => {
+      e.stopPropagation(); audio.play('tap');
+      const open = menu.hidden; menu.hidden = !open; rooms.setAttribute('aria-expanded', String(open));
+      if (open) { this.walker.release(); menu.querySelector('button').focus({ preventScroll: true }); }
+    });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { closeMenu(); rooms.focus(); } });
+    addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== rooms) closeMenu(); });
+    this.roomsBtn = rooms;
+
+    // read as text (pauses the walking while it is open)
+    $('#readtext').addEventListener('click', () => {
+      const prev = document.activeElement;
+      this.walker.release(); document.body.classList.add('is-modal');
+      openTextView({ onClose: () => { document.body.classList.remove('is-modal'); prev?.focus?.(); } });
+    });
+
+    // E (or Enter) opens what is highlighted
+    addEventListener('keydown', (e) => {
+      if (this.mode !== 'walk' || e.repeat || document.body.classList.contains('is-modal')) return;
+      if (e.target.closest?.(e.key === 'Enter' ? 'input,textarea,button,a,[role=dialog]' : 'input,textarea,[role=dialog]')) return;
+      if ((e.key === 'e' || e.key === 'E' || e.key === 'Enter') && this.target) { e.preventDefault(); this.activate(this.target); }
+    });
+
+    state.on(() => this.refresh());
+    this.refresh();
+  }
+
+  refresh() {
+    const s = state.get();
+    let n = 0;
+    for (const id of ALL) {
+      const done = s.done.includes(id); if (done) n++;
+      const m = this.medalEls[id];
+      m.svg.classList.toggle('is-done', done);
+      m.svg.setAttribute('aria-label', `${m.name}: ${done ? 'opened' : 'not yet'}`);
+    }
+    this.medalCount.textContent = `${n}/10`;
+    for (const [id, b] of Object.entries(this.spotBtns)) {
+      const locked = id === 'c7' && !state.mirrorOpen();
+      b.textContent = `${this.spots[id].label}${locked ? ' (locked for now)' : s.done.includes(id) && id !== 'c7' ? ' (opened)' : ''}`;
+    }
+    for (const [id, l] of Object.entries(this.lemonObjs)) l.visible = !state.hasLemon(id);
+  }
+
+  enterWalk() {
+    dispatchEvent(new Event('ofy:hub'));
+    state.set('seenPrologue', true);
+    this.mode = 'walk';
+    this.medals.hidden = false; this.spotNav.hidden = false; this.roomsBtn.hidden = false;
+    $('#readtext').hidden = false;
+    this.checkMirror(false);
+  }
+
+  // ---------------------------------------------------------------- targets
+  // Spots and lemons she can reach: a centre and radius for each (taken once; the
+  // objects that move only move a little, and only inside their own chapter).
+  targets() {
+    if (this._targets) return this._targets;
+    const T = [];
+    const sphere = (objs) => { const b = new THREE.Box3(); objs.forEach((o) => b.expandByObject(o)); return b.getBoundingSphere(new THREE.Sphere()); };
+    for (const [id, s] of Object.entries(this.spots)) {
+      const objs = [this.objs[s.obj], ...(s.also || []).map((k) => this.objs[k])];
+      T.push({ kind: 'spot', id, sph: sphere(objs), reach: 3, cone: 0.8 });
+    }
+    for (const [id, l] of Object.entries(this.lemonObjs)) T.push({ kind: 'lemon', id, obj: l, sph: sphere([l]), reach: 2.2, cone: 0.93 });
+    return (this._targets = T);
+  }
+
+  // the nearest thing within reach that she is roughly looking at, and not behind a wall
+  pick() {
+    const fwd = V.set(0, 0, -1).applyQuaternion(this.cam.quaternion).clone();
+    const eye = this.cam.position;
+    let best = null, bs = -1;
+    for (const t of this.targets()) {
+      if (t.kind === 'lemon' && state.hasLemon(t.id)) continue;
+      const d = t.sph.center.distanceTo(eye);
+      if (d > t.reach + t.sph.radius * 0.5) continue;
+      const dot = V.copy(t.sph.center).sub(eye).normalize().dot(fwd);
+      const cone = Math.min(t.cone, Math.cos(Math.atan2(t.sph.radius, d) + Math.acos(t.cone)));
+      if (dot < cone) continue;
+      const score = dot - d * 0.06 + (t.kind === 'lemon' ? 0.05 : 0);
+      if (score > bs) { bs = score; best = t; }
+    }
+    if (best) { // walls in the way?
+      const dir = best.sph.center.clone().sub(eye); const d = dir.length(); dir.divideScalar(d);
+      const rc = new THREE.Raycaster(eye, dir, 0, d - best.sph.radius * 0.5);
+      if (rc.intersectObjects(this.walls, false).length) best = null;
+    }
+    return best;
+  }
+
+  highlight() {
+    if (this.frame % 4 === 0) this.target = this.mode === 'walk' ? this.pick() : null;
+    const tgt = this.target;
+    for (const [key, m] of Object.entries(this.groupU)) {
+      const on = tgt && key === (tgt.kind === 'spot' ? tgt.id : `lemon:${tgt.id}`);
+      const u = m.uniforms.uPulse; u.value += ((on ? 1 : 0) - u.value) * 0.12;
+    }
+    if (!tgt) { this.label.hidden = true; return; }
+    V.copy(tgt.sph.center); V.y += tgt.sph.radius * 0.7; V.project(this.cam);
+    const x = (V.x * 0.5 + 0.5) * innerWidth, y = (-V.y * 0.5 + 0.5) * innerHeight;
+    let text;
+    if (tgt.kind === 'lemon') text = '👀';
+    else {
+      const s = this.spots[tgt.id];
+      text = tgt.id === 'c7' && !state.mirrorOpen() ? `${s.tip} (not yet)` : s.tip;
+    }
+    const key = this.touch ? 'tap' : 'E';
+    this.label.hidden = false;
+    this.label.innerHTML = `${text}<span class="walk-label__key">${key}</span>`;
+    this.label.setAttribute('aria-label', tgt.kind === 'lemon' ? ui.lemonLabel : this.spots[tgt.id].label);
+    this.label.style.transform = `translate(${Math.min(innerWidth - 60, Math.max(60, x)).toFixed(0)}px, ${Math.max(70, y).toFixed(0)}px) translate(-50%, -120%)`;
+  }
+
+  activate(t) {
+    if (!t || this.mode !== 'walk') return;
+    if (t.kind === 'lemon') this.lemon(t.id);
+    else this.openSpot(t.id);
+  }
+
+  tap(x, y) {
+    if (this.mode !== 'walk') return;
+    const rc = new THREE.Raycaster(); rc.far = 12;
+    rc.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.cam);
+    const hit = rc.intersectObjects(this.meshes, false).find((h) => h.object.visible && (h.object.userData.look.kind !== 'glass'));
+    if (!hit) return;
+    this.rip(hit.point, 0.9);
+    const o = hit.object.userData;
+    if (o.lemonId && hit.distance < 3.2 && !state.hasLemon(o.lemonId)) this.lemon(o.lemonId);
+    else if (o.spot && hit.distance < 4.5) this.openSpot(o.spot);
+  }
+
+  rip(p, amp = 1) { this.u.uRip.value[this.ripI++ % 4].set(p.x, p.y, p.z, this.clock - (1 - Math.min(1, amp)) * 0.3); }
+
+  // screen position (css px) of an object + local offset
+  project(obj, off = [0, 0, 0]) {
+    obj.updateMatrixWorld();
+    V.set(...off).applyMatrix4(obj.matrixWorld).project(this.cam);
+    return { x: (V.x * 0.5 + 0.5) * innerWidth, y: (-V.y * 0.5 + 0.5) * innerHeight, z: V.z };
+  }
+  worldPos(obj, off = [0, 0, 0]) { obj.updateMatrixWorld(); return new THREE.Vector3(...off).applyMatrix4(obj.matrixWorld); }
+
+  goRoom(id) {
+    if (this.mode !== 'walk') return;
+    const r = ROOM_POSES[id], w = this.walker;
+    this.mode = 'glide'; w.enabled = false;
+    const to = { x: r.x, z: r.z, yaw: r.yaw };
+    const done = () => { this.mode = 'walk'; w.enabled = true; };
+    if (reduced()) {
+      gsap.timeline({ onComplete: done }).to(this.u.uGlobalFade, { value: 0, duration: 0.25 })
+        .add(() => { w.pos.set(to.x, to.z); w.yaw = to.yaw; w.pitch = -0.04; w.update(0.016); }).to(this.u.uGlobalFade, { value: 1, duration: 0.35 });
+      return;
+    }
+    // the shortest way round for the heading
+    let dy = (to.yaw - w.yaw) % (Math.PI * 2); if (dy > Math.PI) dy -= Math.PI * 2; if (dy < -Math.PI) dy += Math.PI * 2;
+    const g = { x: w.pos.x, z: w.pos.y, yaw: w.yaw, pitch: w.pitch };
+    const dist = Math.hypot(to.x - g.x, to.z - g.z);
+    gsap.to(g, { x: to.x, z: to.z, yaw: w.yaw + dy, pitch: -0.04, duration: Math.min(2.2, 0.8 + dist * 0.22), ease: 'power2.inOut',
+      onUpdate: () => { w.pos.set(g.x, g.z); w.yaw = g.yaw; w.pitch = g.pitch; }, onComplete: done });
+    gsap.timeline().to(this.u.uGlobalFade, { value: 0.55, duration: 0.4 }).to(this.u.uGlobalFade, { value: 1, duration: 0.6 }, '+=0.4');
+  }
+
+  // ---------------------------------------------------------------- chapters
+  viewPose(spot, little) {
+    const v = spot.view, look = new THREE.Vector3(...v.look);
+    const w = innerWidth, h = innerHeight, portrait = w / h < 0.85, landPhone = h < 500 && w > h;
+    const k = portrait ? 1.3 : landPhone ? 1.05 : 1;
+    const pos = new THREE.Vector3(...v.pos).sub(look).multiplyScalar(k).add(look);
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, look, new THREE.Vector3(0, 1, 0)));
+    const ox = portrait ? 0 : landPhone ? 0.22 : (w >= 900 ? (little ? 0 : 0.17) : 0);
+    const oy = portrait ? (little ? 0.2 : 0.27) : (w >= 900 ? (little ? 0.14 : 0) : (little ? 0.16 : 0.24));
+    return { pos, q, ox, oy };
+  }
+
+  glide(to, dur) {
+    const from = { pos: this.cam.position.clone(), q: this.cam.quaternion.clone(), ox: this.view.ox, oy: this.view.oy };
+    const set = (e) => {
+      this.cam.position.lerpVectors(from.pos, to.pos, e);
+      this.cam.quaternion.slerpQuaternions(from.q, to.q, e);
+      this.view.ox = from.ox + (to.ox - from.ox) * e; this.view.oy = from.oy + (to.oy - from.oy) * e;
+    };
+    return new Promise((res) => {
+      if (reduced()) {
+        gsap.timeline({ onComplete: res }).to(this.u.uGlobalFade, { value: 0, duration: 0.25 }).add(() => set(1)).to(this.u.uGlobalFade, { value: 1, duration: 0.35 });
+        return;
+      }
+      const g = { t: 0 };
+      gsap.to(g, { t: 1, duration: dur, ease: 'power2.inOut', onUpdate: () => set(g.t), onComplete: res });
+    });
+  }
+
+  async openSpot(id) {
+    if (this.mode !== 'walk') return;
+    const spot = this.spots[id];
+    if (id === 'c7' && !state.mirrorOpen()) {
+      audio.play('locked');
+      this.hint(ui.mirrorLocked, 3600);
+      this.rip(this.worldPos(this.objs.mirror, [0, 0.36, 0]), 0.5);
+      return;
+    }
+    this.mode = 'chapter';
+    this.walker.release(); this.walker.enabled = false;
+    this.hint(null); this.label.hidden = true; this.target = null; this.hintEl.classList.add('is-gone');
+    this.spotNav.hidden = true; this.roomsBtn.hidden = true;
+    audio.play('tap');
+    const isLittle = LITTLE.includes(id);
+    const back = { pos: this.cam.position.clone(), q: this.cam.quaternion.clone(), ox: 0, oy: 0 };
+    this.detail(new THREE.Vector3(...spot.view.look), spot.view.r || 1.25);
+    await this.glide(this.viewPose(spot, isLittle), isLittle ? 1.1 : 1.4);
+    const ctx = this.ctx();
+    try { if (isLittle) await runLittle(id, ctx); else await runChapter(id, ctx); } catch (e) { console.error(e); }
+    this.chTick = null; this.onTap = null;
+    if (id === 'c7') { state.markDone('c7'); this.toLetter(); return; }
+    const first = state.markDone(id);
+    this.undetail(1.1);
+    await this.glide(back, 1.1);
+    this.mode = 'walk';
+    this.walker.enabled = true;
+    this.spotNav.hidden = false; this.roomsBtn.hidden = false;
+    if (document.activeElement === document.body || !document.activeElement) this.r.domElement.focus?.();
+    if (first) {
+      audio.play('complete');
+      const m = this.medalEls[id].svg.getBoundingClientRect();
+      sparkle(m.left + m.width / 2, m.top + m.height / 2, 5, 30);
+      if (state.mirrorOpen()) setTimeout(() => this.checkMirror(true), 700);
+    }
+  }
+
+  checkMirror(announce = true) {
+    if (!state.mirrorOpen() || this.mirrorShimmer) return;
+    const ringU = this.objs.mirror.userData.ring.userData.pts.material.uniforms.uGlow;
+    this.mirrorShimmer = gsap.to(ringU, { value: 0.35, duration: 1.6, yoyo: true, repeat: -1, ease: 'sine.inOut' });
+    this.light('ring', 0.35, 1.6);
+    if (announce) {
+      audio.play('chime', { delay: 0.6 });
+      this.hint(ui.mirrorOpen, 5000);
+      this.rip(this.worldPos(this.objs.mirror, [0, 0.36, 0]), 1.2);
+    }
+  }
+
+  // Close-up detail: a finer layer of points (k times the density, smaller dots)
+  // inside a sphere around what the camera looks at; the coarse points there fade out.
+  detail(center, R, k = 5) {
+    this.undetail(0);
+    const t0 = performance.now();
+    const keepIn = (p, n, m) => p.distanceTo(center) < R + 0.02 && this.keep(p, n, m);
+    const sph = new THREE.Sphere(), layer = [];
+    const mats = new Map();
+    // what is inside, and how much finer we can afford (capped, so a close-up costs little)
+    const near = [];
+    let wa = 0;
+    for (const m of this.meshes) {
+      const base = m.userData.pts?.material; if (!base) continue;
+      m.geometry.boundingSphere || m.geometry.computeBoundingSphere();
+      sph.copy(m.geometry.boundingSphere).applyMatrix4(m.matrixWorld);
+      if (sph.center.distanceTo(center) > R + sph.radius) continue;
+      weightedArea([m], keepIn);
+      if (m.userData.keep < 0.03) { delete m.userData.sampler; continue; }
+      near.push(m); wa += m.userData.area * m.userData.keep * Math.min(m.userData.look.density, 12);
+    }
+    const cap = this.phone ? 22000 : 42000;
+    k = Math.max(1.5, Math.min(k, cap / (this.perM2 * wa)));
+    for (const m of near) {
+      const base = m.userData.pts.material;
+      if (!mats.has(base)) { const dm = base.clone(); dm.uniforms = { ...base.uniforms, uHoleMode: { value: -1 } }; mats.set(base, dm); }
+      const km = m.userData.look.density >= 12 ? Math.min(k, 1.5) : k; // tiny dense things are fine already
+      const pts = sampleMesh(m, this.perM2 * km, mats.get(base), this.lightFn, keepIn);
+      if (m.userData.look.fade) pts.renderOrder = 4;
+      const aB = pts.geometry.attributes.aB; for (let i = 0; i < aB.count; i++) aB.setZ(i, aB.getZ(i) / Math.sqrt(km));
+      layer.push(pts);
+    }
+    this.detailLayer = { layer, mats: [...mats.values()] };
+    this.u.uHole.value.set(center.x, center.y, center.z, 0);
+    gsap.to(this.u.uHole.value, { w: R, duration: reduced() ? 0.01 : 1.2, ease: 'sine.inOut', delay: reduced() ? 0 : 0.3 });
+    if (params.has('debug')) console.log(`detail: ${layer.reduce((a, p) => a + p.userData.count, 0)} pts in ${Math.round(performance.now() - t0)} ms`);
+  }
+  undetail(dur = 1) {
+    const d = this.detailLayer; if (!d) return;
+    this.detailLayer = null;
+    const drop = () => { d.layer.forEach((p) => { p.parent?.remove(p); p.geometry.dispose(); }); d.mats.forEach((m) => m.dispose()); };
+    gsap.killTweensOf(this.u.uHole.value);
+    if (!dur) { this.u.uHole.value.w = 0; drop(); return; }
+    gsap.to(this.u.uHole.value, { w: 0, duration: dur, ease: 'sine.inOut', onComplete: drop });
+  }
+
+  ctxOwn(obj) { const out = []; obj.traverse((o) => { if (o.isMesh && o.userData.look?.own) out.push(o.userData.pts.material.uniforms); }); return out; }
+
+  light(id, k, dur = 1) { const l = this.lights.find((x) => x.id === id); if (l) gsap.to(l, { k, duration: dur, ease: 'sine.inOut' }); }
+
+  // a small soft cloud of points (steam, drops)
+  puff({ color = '#FFFFFF', size = 0.01, r = 0.05, n = 40, additive = true } = {}) {
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(Math.cbrt(Math.random()) * r); pos.set([v.x, v.y, v.z], i * 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const u = { uCol: { value: new THREE.Color(color) }, uOpacity: { value: 1 }, uSize: { value: size }, uProj: this.u.uProj };
+    const m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      vertexShader: 'uniform float uSize, uProj; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(uSize * uProj / -mv.z, 1.0, 40.0); }',
+      fragmentShader: `uniform vec3 uCol; uniform float uOpacity; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; float a = (1.0 - d * 2.0) * uOpacity; gl_FragColor = vec4(uCol * ${additive ? 'a * 0.6' : '1.0'}, ${additive ? '1.0' : 'a'}); }` });
+    const obj = new THREE.Points(g, m); obj.frustumCulled = false; obj.renderOrder = 2;
+    this.scene.add(obj);
+    return { obj, u, dispose: () => { this.scene.remove(obj); g.dispose(); m.dispose(); } };
+  }
+
+  ctx() {
+    const own = (mesh) => mesh.userData.pts.material.uniforms;
+    return {
+      app: this, objs: this.objs, apt: { root: this.root }, u: this.u,
+      U: own,
+      Us: (obj) => this.ctxOwn(obj),
+      project: (o, off) => this.project(o, off),
+      rip: (p, amp) => this.rip(p, amp),
+      light: (id, k, dur) => this.light(id, k, dur),
+      puff: (o) => this.puff(o),
+      setTick: (fn) => { this.chTick = fn; },
+    };
+  }
+
+  // ---------------------------------------------------------------- lemons
+  lemon(id) {
+    if (!state.addLemon(id)) return;
+    const l = this.lemonObjs[id];
+    const p = this.project(l, [0, 0.03, 0]);
+    audio.play('pluck');
+    sparkle(p.x, p.y, 5, 34);
+    this.rip(this.worldPos(l), 0.8);
+    gsap.to(l.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 0.35, ease: 'back.in(2)', onComplete: () => { l.visible = false; l.scale.set(1, 1, 1); } });
+    const n = LEMON.ids.filter((x) => state.hasLemon(x)).length;
+    lemonNote(n === LEMON.ids.length ? LEMON.all : LEMON.found, n === LEMON.ids.length ? '' : `${n} of ${LEMON.ids.length}`);
+    this.target = null;
+  }
+
+  // now and then one lemon she hasn't found catches the light
+  glint() {
+    if (this.mode !== 'walk' || reduced()) return;
+    const eye = this.cam.position, fwd = V.set(0, 0, -1).applyQuaternion(this.cam.quaternion).clone();
+    const cand = Object.entries(this.lemonObjs).filter(([id, l]) => {
+      if (state.hasLemon(id)) return false;
+      const c = this.worldPos(l, [0, 0.03, 0]), d = c.distanceTo(eye);
+      return d < 6 && c.sub(eye).normalize().dot(fwd) > 0.6;
+    });
+    if (!cand.length) return;
+    const [, l] = cand[Math.floor(Math.random() * cand.length)];
+    const s = this.spk, i = s.i++ % s.N, c = this.worldPos(l, [0.01, 0.06, 0]);
+    s.pos.set([c.x, c.y, c.z], i * 3); s.t0[i] = this.clock; s.size[i] = 0.05;
+    const g = this.spkPts.geometry; g.attributes.position.needsUpdate = true; g.attributes.t0.needsUpdate = true; g.attributes.sz.needsUpdate = true;
+  }
+
+  // ---------------------------------------------------------------- letter + reset
+  async toLetter() {
+    dispatchEvent(new Event('ofy:leave-hub'));
+    this.mode = 'letter';
+    state.set('letter', true);
+    this.medals.hidden = true; this.spotNav.hidden = true; this.roomsBtn.hidden = true;
+    audio.stopSong();
+    audio.play('page', { delay: 0.5 });
+    audio.playSong('letter');
+    document.body.classList.add('is-night');
+    this.undetail(3);
+    // ease back from the mirror, the room dims to lilac
+    const v = this.viewPose({ view: { pos: [3.35, 1.55, 2.6], look: [3.0, 1.1, 0.3] } }, true);
+    this.glide({ ...v, ox: 0, oy: 0 }, 4);
+    gsap.to(this.u.uGlobalFade, { value: 0.5, duration: 3, ease: 'sine.inOut' });
+    gsap.to(this.post.comp.uniforms.uExposure, { value: 0.9, duration: 3 });
+    await new Promise((r) => setTimeout(r, reduced() ? 900 : 2200));
+    const yesBtn = await openLetter();
+    // reset: sparkle, the points let go, back to the start with sound still on
+    const r = yesBtn.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    audio.play('sparkle'); audio.play('burst', { delay: 0.05 });
+    sparkle(cx, cy, 14, 120);
+    for (let k = 0; k < 4; k++) setTimeout(() => this.rip(this.cam.position.clone().add(V.set(0, 0, -1.5).applyQuaternion(this.cam.quaternion)), 1.6 - k * 0.25), k * 160);
+    gsap.to(this.u.uGlobalFade, { value: 0, duration: 1.1, ease: 'power2.in' });
+    await new Promise((res) => setTimeout(res, 1300));
+    document.querySelector('.letter')?.remove();
+    audio.stopSong();
+    state.reset();
+    this.mirrorShimmer?.kill(); this.mirrorShimmer = null;
+    this.restore();
+    this.refresh();
+    document.body.classList.remove('is-night');
+    this.post.comp.uniforms.uExposure.value = 1.12;
+    const w = this.walker; w.pos.set(START.x, START.z); w.yaw = START.yaw; w.pitch = -0.04; w.enabled = true;
+    this.view.ox = 0; this.view.oy = 0;
+    this.mode = 'walk'; w.update(0.016);
+    audio.play('handle', { volume: 0.5, delay: 0.6 });
+    gsap.to(this.u.uGlobalFade, { value: 1, duration: 1.6, ease: 'sine.inOut', delay: 0.3 });
+    this.enterWalk();
+  }
+
+  // ---------------------------------------------------------------- ambience
   // Quiet room tones follow her: the fridge in the kitchen (a little of it
   // carries into the open living room), the bedroom's hush, drips in the
   // bathroom, and the city through whichever window is close.
   ambience() {
-    const p = this.walker.pos, r = roomOf(p.x, p.y);
+    const p = this.cam.position, r = roomOf(p.x, p.z);
     if (r !== this.room) {
       this.room = r;
       audio.setRoom('room_kitchen', r === 'kitchen' ? 0.5 : r === 'living' ? 0.16 : 0);
       audio.setRoom('room_bed', r === 'bedroom' ? 0.55 : r === 'living' ? 0.2 : 0);
       audio.setRoom('room_bath', r === 'bath' ? 0.45 : 0);
     }
-    const d = Math.min(...WINDOWS.map(([x, z]) => Math.hypot(p.x - x, p.y - z)));
+    const d = Math.min(...WINDOWS.map(([x, z]) => Math.hypot(p.x - x, p.z - z)));
     audio.setRoom('room_city', Math.round(Math.max(0, 1 - d / 3.2) * 0.4 * 20) / 20, 0.8);
-  }
-
-  ui() {
-    const app = $('#app');
-    this.hint = document.createElement('p'); this.hint.className = 'walk-hint';
-    this.hint.textContent = this.phone ? 'Drag to look, stick to move.' : 'Click to look around, WASD or arrows to walk.';
-    this.label = document.createElement('div'); this.label.className = 'walk-label'; this.label.hidden = true;
-    app.append(this.hint, this.label);
-    $('#readtext').hidden = true;
-    if (params.has('debug') || true) {
-      this.dbg = document.createElement('div'); this.dbg.className = 'walk-dbg';
-      const tone = document.createElement('button'); tone.type = 'button'; tone.className = 'hud__btn'; tone.textContent = 'Test tone';
-      tone.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (this.stopTone) { this.stopTone(); this.stopTone = null; tone.textContent = 'Test tone'; }
-        else { Howler.ctx.resume(); this.stopTone = testTone(Howler.ctx, Howler.masterGain); tone.textContent = 'Stop tone'; }
-      });
-      this.dbgText = document.createElement('span');
-      this.dbg.append(tone, this.dbgText);
-      app.append(this.dbg);
-    }
   }
 
   motes() {
@@ -146,7 +651,7 @@ class Walk {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
-    this.moteU = { uTime: this.u.uClock, uProj: this.u.uProj, uCol: { value: new THREE.Color('#FFE9C8') } };
+    this.moteU = { uTime: this.u.uClock, uProj: this.u.uProj, uCol: { value: new THREE.Color('#FFE9C8') }, uFade: this.u.uGlobalFade };
     const m = new THREE.Points(g, new THREE.ShaderMaterial({
       uniforms: this.moteU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: `attribute float seed; uniform float uTime, uProj; varying float vA;
@@ -154,7 +659,7 @@ class Walk {
           p += vec3(sin(t * 1.3), sin(t * 0.7) * 0.6, cos(t)) * 0.18;
           vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
           gl_PointSize = clamp(0.006 * uProj / -mv.z, 1.0, 6.0); vA = (0.25 + 0.5 * fract(seed * 7.0)) * (0.6 + 0.4 * sin(uTime * 0.8 + seed * 40.0)); }`,
-      fragmentShader: `uniform vec3 uCol; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(uCol * vA * (1.0 - d * 2.0), 1.0); }`,
+      fragmentShader: `uniform vec3 uCol; uniform float uFade; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(uCol * vA * uFade * (1.0 - d * 2.0), 1.0); }`,
     }));
     m.frustumCulled = false; m.renderOrder = 2;
     this.scene.add(m);
@@ -170,7 +675,7 @@ class Walk {
     g.setAttribute('sz', new THREE.BufferAttribute(this.spk.size, 1));
     const m = new THREE.Points(g, new THREE.ShaderMaterial({
       uniforms: { uClock: this.u.uClock, uProj: this.u.uProj, uCol: { value: new THREE.Color('#C9A24B') } },
-      transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending,
       vertexShader: `attribute float t0, sz; uniform float uClock, uProj; varying float vK;
         void main(){ float age = uClock - t0; vK = age > 0.0 && age < 0.9 ? sin(3.14159 * age / 0.9) : 0.0;
           vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
@@ -183,25 +688,6 @@ class Walk {
     }));
     m.frustumCulled = false; m.renderOrder = 3;
     this.spkPts = m; this.scene.add(m);
-  }
-
-  sparkle(p, n = 4) {
-    const s = this.spk;
-    for (let k = 0; k < n; k++) {
-      const i = s.i++ % s.N;
-      s.pos.set([p.x + (Math.random() - 0.5) * 0.25, p.y + Math.random() * 0.25, p.z + (Math.random() - 0.5) * 0.25], i * 3);
-      s.t0[i] = this.clock + k * 0.12; s.size[i] = 0.08 + Math.random() * 0.07;
-    }
-    const g = this.spkPts.geometry; g.attributes.position.needsUpdate = true; g.attributes.t0.needsUpdate = true; g.attributes.sz.needsUpdate = true;
-  }
-
-  tap(x, y) {
-    const rc = new THREE.Raycaster(); rc.far = 12;
-    rc.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.cam);
-    const hit = rc.intersectObjects(this.meshes, false)[0];
-    if (!hit) return;
-    const R = this.u.uRip.value[this.ripI++ % 4]; R.set(hit.point.x, hit.point.y, hit.point.z, this.clock);
-    if (hit.object.userData.id) this.sparkle(hit.point, 4);
   }
 
   resize() {
@@ -224,36 +710,11 @@ class Walk {
     } else if (avg < good && this.density < 1) this.density = Math.min(1, this.density + 0.05);
   }
 
-  highlight() {
-    // the nearest object within 3 m that is roughly in view gets a soft pulse and a label
-    const fwd = new THREE.Vector3(); this.cam.getWorldDirection(fwd);
-    let best = null, bd = 3;
-    const c = new THREE.Vector3();
-    for (const m of this.meshes) {
-      if (!m.userData.id) continue;
-      m.geometry.boundingSphere || m.geometry.computeBoundingSphere();
-      c.copy(m.geometry.boundingSphere.center).applyMatrix4(m.matrixWorld);
-      const d = c.distanceTo(this.cam.position);
-      const dir = c.clone().sub(this.cam.position).normalize();
-      if (d < bd && dir.dot(fwd) > 0.72) { bd = d; best = m; }
-    }
-    for (const m of this.meshes) {
-      const pm = m.userData.pts?.material; if (!pm || pm === this.mat) continue;
-      const goal = m === best ? 1 : 0; pm.uniforms.uPulse.value += (goal - pm.uniforms.uPulse.value) * 0.1;
-    }
-    if (best) {
-      c.copy(best.geometry.boundingSphere.center).applyMatrix4(best.matrixWorld); c.y += best.geometry.boundingSphere.radius * 0.6;
-      c.project(this.cam);
-      this.label.hidden = false; this.label.textContent = best.userData.id;
-      this.label.style.transform = `translate(${((c.x * 0.5 + 0.5) * innerWidth).toFixed(0)}px, ${((-c.y * 0.5 + 0.5) * innerHeight).toFixed(0)}px) translate(-50%, -120%)`;
-    } else this.label.hidden = true;
-  }
-
   loop(now) {
     requestAnimationFrame(this.loop);
     if (document.hidden) { this.last = now; return; }
     const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
-    this.clock += dt;
+    this.clock += dt; this.frame++;
     const u = this.u, motion = reduced() ? 0 : 1;
     let energy = 0;
     if (this.react) {
@@ -264,22 +725,41 @@ class Walk {
     this.t += dt * (1 + 0.5 * energy * motion);
     u.uTime.value = this.t; u.uClock.value = this.clock; u.uMotion.value = motion;
 
-    this.walker.update(dt);
+    if (this.mode === 'walk' || this.mode === 'glide') this.walker.update(dt);
+    else { this.walker.smVel.multiplyScalar(0.9); this.walker.yawVel *= 0.9; }
     this.ambience();
+    const w = innerWidth, h = innerHeight;
+    if (this.view.ox || this.view.oy) this.cam.setViewOffset(w, h, this.view.ox * w, this.view.oy * h, w, h); else this.cam.clearViewOffset();
     this.cam.updateMatrixWorld();
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.cam.quaternion);
+    const right = V.set(1, 0, 0).applyQuaternion(this.cam.quaternion);
     u.uCamVel.value.copy(this.walker.smVel).multiplyScalar(motion); u.uCamRight.value.copy(right); u.uYawVel.value = this.walker.yawVel * motion;
 
-    // practical lights: phones get the three nearest
-    const L = this.lights.map((l) => ({ l, d: l.p.distanceTo(this.cam.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
+    // practical lights: phones get the three nearest that are on
+    const L = this.lights.filter((l) => l.k > 0.01).map((l) => ({ l, d: l.p.distanceTo(this.cam.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
     u.uNL.value = L.length;
-    L.forEach(({ l }, i) => { u.uLPos.value[i].set(l.p.x, l.p.y, l.p.z, l.range); u.uLCol.value[i].set(l.col.r, l.col.g, l.col.b, l.zone); });
+    L.forEach(({ l }, i) => { u.uLPos.value[i].set(l.p.x, l.p.y, l.p.z, l.range); u.uLCol.value[i].set(l.col.r * l.k, l.col.g * l.k, l.col.b * l.k, l.zone); });
 
     u.uDensity.value = this.density;
     u.uSize.value = this.baseSize / Math.sqrt(this.density);
     this.highlight();
+    this.chTick?.(this.clock, dt);
+    if (this.clock > (this.nextGlint ??= 6)) { this.nextGlint = this.clock + 9 + Math.random() * 2; this.glint(); }
     this.post.render(() => this.r.render(this.scene, this.cam), this.clock);
     this.adapt(dt);
-    if (this.dbgText && (this.dbgN = (this.dbgN || 0) + 1) % 20 === 0) this.dbgText.textContent = `${Math.round(1 / Math.max(dt, 1e-3))} fps · ${Math.round(this.total * this.density / 1000)}k pts · dpr ${this.dpr}`;
+    if (this.dbgText && this.frame % 20 === 0) this.dbgText.textContent = `${Math.round(1 / Math.max(dt, 1e-3))} fps · ${Math.round(this.total * this.density / 1000)}k pts · dpr ${this.dpr}`;
   }
+}
+
+function medalSVG() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  let inner = '';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    inner += `<circle class="ring" cx="${(10 + Math.cos(a) * 7.6).toFixed(2)}" cy="${(10 + Math.sin(a) * 7.6).toFixed(2)}" r="${i % 2 ? 0.9 : 1.3}"/>`;
+  }
+  inner += '<circle class="core" cx="10" cy="10" r="4"/>';
+  svg.innerHTML = inner;
+  return svg;
 }

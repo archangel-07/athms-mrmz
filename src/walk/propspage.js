@@ -54,6 +54,7 @@ function build(name) {
   if (name === 'counterRun' || name === 'fridge' || name === 'bathSink' || name === 'towelRail' || name === 'frontDoor' || name === 'shelf' || name === 'peninsula') z = CZ - 1.4 + (name === 'counterRun' ? 0.31 : name === 'fridge' ? 0.37 : name === 'bathSink' ? 0.21 : name === 'shelf' ? 0.17 : name === 'peninsula' ? 0.6 : 0.0);
   if (ON_WALL[name]) { y = ON_WALL[name]; z = CZ - 1.38; }
   obj.position.set(CX, y, z); root.add(obj);
+  if (name === 'counterRun') { const o = P.oven(); o.position.x = -0.65; obj.add(o); }
   if (name === 'nightstand') { const f = P.fangs(); f.position.set(CX + 0.12, 0.58, CZ + 0.02); root.add(f); }
   root.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(obj);

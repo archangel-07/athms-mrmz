@@ -72,8 +72,8 @@ export function nightstand() {
   put(lamp, lathe([[0, 0], [0.06, 0], [0.075, 0.05], [0.07, 0.13], [0.03, 0.18], [0.012, 0.22], [0, 0.22]], 24), { color: '#D9C9E8', density: 8 }, 0, 0, 0);
   put(lamp, cyl(0.075, 0.11, 0.15, 28, true), { color: '#FFE7C8', emissive: 1.5, density: 6, own: true }, 0, 0.27, 0);
   // books
-  put(g, rb(0.2, 0.03, 0.15, 0.004), { color: '#7C8FB0', density: 8 }, 0.13, 0.595, 0.03, 0, 0.2);
-  put(g, rb(0.18, 0.025, 0.13, 0.004), { color: C.cream, density: 8 }, 0.13, 0.62, 0.03, 0, 0.05);
+  put(g, rb(0.2, 0.03, 0.15, 0.004), { color: C.cream, density: 8 }, 0.13, 0.595, 0.03, 0, 0.2);
+  put(g, rb(0.18, 0.025, 0.13, 0.004), { color: '#5D6F92', density: 8 }, 0.13, 0.62, 0.03, 0, 0.05);
   g.userData = { lamp, topY: 0.58, lemonSpot: new THREE.Vector3(-0.1, 0.58, 0.1) }; // under the lamp's light
   return g;
 }
@@ -462,11 +462,13 @@ export function shoeRack() {
 // =========================================================== kitchen
 // Counter run along the north wall, `len` long: base cabinets, quartz top,
 // sink and faucet, tile backsplash, open shelf, a kettle, a bowl (with a lemon in it).
-export function counterRun(len = 3.1, ovenAt = -0.65, binkAt = 0.65, sinkAt = 0.05) {
+export function counterRun(len = 3.1, ovenAt = -0.65, binkAt = 0.65, sinkAt = 0.05, { splash = 0.5, shelfAt = -0.95 } = {}) {
   const g = grp();
-  const cab = { color: '#D9CFC2', tex: 'paint', density: 2.4 }, door = { color: '#DFD6CA', tex: 'paint', density: 2.6 };
+  const cab = { color: '#A7B39A', tex: 'paint', density: 2.4 }, door = { color: '#B1BCA4', tex: 'paint', density: 2.6 };
   put(g, rb(len, 0.08, 0.56, 0.006), { color: '#3E3A36', density: 2 }, 0, 0.04, -0.02); // toe kick
-  put(g, rb(len, 0.78, 0.58, 0.008), cab, 0, 0.47, 0);
+  // carcass on each side of the oven opening, so the open oven shows its cavity
+  const carcass = (a, b) => { if (b - a > 0.01) put(g, rb(b - a, 0.78, 0.58, 0.008), cab, (a + b) / 2, 0.47, 0); };
+  if (ovenAt == null) carcass(-len / 2, len / 2); else { carcass(-len / 2, ovenAt - 0.3); carcass(ovenAt + 0.3, len / 2); }
   const n = Math.round(len / 0.5);
   for (let i = 0; i < n; i++) {
     const cx = -len / 2 + (i + 0.5) * (len / n);
@@ -477,8 +479,8 @@ export function counterRun(len = 3.1, ovenAt = -0.65, binkAt = 0.65, sinkAt = 0.
     put(g, rb(0.012, 0.12, 0.016, 0.005), { color: C.brass, density: 16 }, cx + (i % 2 ? -1 : 1) * (len / n / 2 - 0.05), 0.6, 0.31);
   }
   put(g, rb(len + 0.02, 0.035, 0.62, 0.006), { color: '#ECE7E1', tex: 'quartz', density: 2.6 }, 0, 0.877, 0.02);
-  // backsplash, subway tile, 50 cm high
-  put(g, rb(len, 0.5, 0.012, 0.002), { color: '#F1EDE6', tex: 'subway', density: 2.2, edges: false }, 0, 1.145, -0.29);
+  // backsplash, subway tile (stops under a window when there is one)
+  put(g, rb(len, splash, 0.012, 0.002), { color: '#F1EDE6', tex: 'subway', density: 2.2, edges: false }, 0, 0.895 + splash / 2, -0.29);
   // sink + faucet
   put(g, rb(0.5, 0.012, 0.4, 0.04), { color: '#C9C6C2', tex: 'brushed', density: 6 }, sinkAt, 0.896, 0.01);
   put(g, rb(0.44, 0.012, 0.34, 0.04), { color: '#8E8C8A', density: 6, edges: false }, sinkAt, 0.899, 0.01);
@@ -486,18 +488,19 @@ export function counterRun(len = 3.1, ovenAt = -0.65, binkAt = 0.65, sinkAt = 0.
   put(fau, cyl(0.016, 0.02, 0.3, 14), { color: C.steel, density: 14, tex: 'brushed' }, 0, 0.15, 0);
   put(fau, torus(0.08, 0.012, 8, 20, Math.PI), { color: C.steel, density: 14 }, 0, 0.3, 0.08, 0, Math.PI / 2);
   // open shelf above
-  put(g, rb(1.0, 0.03, 0.24, 0.005), { color: C.oak, tex: 'wood', density: 3 }, -0.95, 1.6, -0.18);
-  for (let i = 0; i < 4; i++) put(g, cyl(0.045, 0.04, 0.09, 18), { color: [C.white, C.lavender, '#E6CBA8', C.white][i], density: 10 }, -1.3 + i * 0.12, 1.66, -0.18);
-  put(g, rb(0.26, 0.2, 0.1, 0.01), { color: C.sage, density: 8 }, -0.65, 1.715, -0.18); // cookbooks
+  put(g, rb(1.0, 0.03, 0.24, 0.005), { color: C.oak, tex: 'wood', density: 3 }, shelfAt, 1.6, -0.18);
+  for (let i = 0; i < 4; i++) put(g, cyl(0.045, 0.04, 0.09, 18), { color: [C.white, C.lavender, '#E6CBA8', C.white][i], density: 10 }, shelfAt - 0.35 + i * 0.12, 1.66, -0.18);
+  put(g, rb(0.26, 0.2, 0.1, 0.01), { color: C.sage, density: 8 }, shelfAt + 0.3, 1.715, -0.18); // cookbooks
   // kettle
-  put(g, lathe([[0, 0], [0.08, 0], [0.09, 0.08], [0.07, 0.17], [0.03, 0.2], [0, 0.205]], 24), { color: C.offwhite, density: 10 }, -1.2, 0.895, 0.02);
-  put(g, torus(0.06, 0.009, 8, 20, Math.PI), { color: C.charcoal, density: 14 }, -1.2, 1.08, 0.02, 0, Math.PI / 2);
+  const kx = -len / 2 + 0.12;
+  put(g, lathe([[0, 0], [0.08, 0], [0.09, 0.08], [0.07, 0.17], [0.03, 0.2], [0, 0.205]], 24), { color: C.offwhite, density: 10 }, kx, 0.895, 0.02);
+  put(g, torus(0.06, 0.009, 8, 20, Math.PI), { color: C.charcoal, density: 14 }, kx, 1.08, 0.02, 0, Math.PI / 2);
   // fruit bowl
   put(g, lathe([[0, 0], [0.06, 0], [0.12, 0.06], [0.125, 0.07], [0.115, 0.07], [0.055, 0.008]], 28), { color: C.plum, density: 8, side: 2 }, 1.25, 0.895, 0.05);
   put(g, sph(0.035, 12, 10), { color: '#C2452D', density: 18, edges: false }, 1.21, 0.94, 0.03);
   put(g, sph(0.033, 12, 10), { color: '#E8A23C', density: 18, edges: false }, 1.29, 0.945, 0.07);
   // cutting board
-  put(g, rb(0.36, 0.02, 0.24, 0.02), { color: C.oak, tex: 'wood', density: 6 }, -0.95, 0.905, 0.05, 0, 0.1);
+  put(g, rb(0.32, 0.02, 0.22, 0.02), { color: C.oak, tex: 'wood', density: 6 }, -len / 2 + 0.42, 0.905, 0.06, 0, 0.1);
   g.userData = { topY: 0.895, bowl: new THREE.Vector3(1.25, 0.895, 0.05), oven: ovenAt, bink: binkAt };
   return g;
 }
@@ -508,7 +511,7 @@ export function oven() {
   const g = grp();
   const blk = { color: '#2E2B2D', density: 5 }, st = { color: '#C9C6C2', tex: 'brushed', density: 6 };
   put(g, rb(0.6, 0.06, 0.04, 0.008), st, 0, 0.8, 0.29); // knob panel
-  for (let i = 0; i < 4; i++) put(g, cyl(0.016, 0.016, 0.022, 14), blk, -0.21 + i * 0.14, 0.8, 0.32, Math.PI / 2);
+  for (let i = 0; i < 4; i++) put(g, cyl(0.016, 0.016, 0.022, 14), { ...blk, density: 16 }, -0.21 + i * 0.14, 0.8, 0.32, Math.PI / 2);
   // hob (on the counter top)
   put(g, rb(0.58, 0.008, 0.52, 0.01), { color: '#1C1A1C', density: 4 }, 0, 0.9, 0.0);
   for (const [x, z] of [[-0.14, -0.12], [0.14, -0.12], [-0.14, 0.12], [0.14, 0.12]]) put(g, torus(0.07, 0.004, 6, 28), { color: '#6A6566', density: 12, edges: false }, x, 0.905, z, Math.PI / 2);
@@ -523,7 +526,7 @@ export function oven() {
   // door, hinged at the bottom edge
   const door = grp(g, 0, 0.18, 0.29);
   put(door, rb(0.6, 0.56, 0.035, 0.008), st, 0, 0.28, 0);
-  put(door, rb(0.42, 0.26, 0.006, 0.004), { color: '#2A2632', density: 6 }, 0, 0.29, 0.019);
+  put(door, rb(0.42, 0.26, 0.006, 0.004), { color: '#3A3442', density: 8 }, 0, 0.29, 0.019);
   put(door, cyl(0.011, 0.011, 0.46, 12), { color: '#E4E1DD', density: 14 }, 0, 0.5, 0.05, 0, 0, Math.PI / 2);
   for (const s of [-1, 1]) put(door, rb(0.015, 0.015, 0.04, 0.005), { color: '#E4E1DD', density: 14 }, s * 0.2, 0.5, 0.03);
   put(g, rb(0.6, 0.14, 0.02, 0.006), st, 0, 0.09, 0.29); // drawer below
@@ -550,7 +553,7 @@ export function fridge() {
 // Kitchen peninsula 2.0 x 0.5 x 0.95 with two stools on the living-room side.
 export function peninsula() {
   const g = grp();
-  put(g, rb(1.96, 0.9, 0.46, 0.008), { color: '#D9CFC2', tex: 'paint', density: 2.4 }, 0, 0.45, 0);
+  put(g, rb(1.96, 0.9, 0.46, 0.008), { color: '#A7B39A', tex: 'paint', density: 2.4 }, 0, 0.45, 0);
   put(g, rb(2.04, 0.04, 0.56, 0.006), { color: '#ECE7E1', tex: 'quartz', density: 2.6 }, 0, 0.92, 0.03);
   for (const x of [-0.45, 0.45]) {
     const s = grp(g, x, 0, 0.55);

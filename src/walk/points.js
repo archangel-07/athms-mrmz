@@ -139,25 +139,42 @@ function geoArea(geo) {
   return a;
 }
 
-export function weightedArea(meshes) {
+// keep(worldPos, worldNormal, mesh) -> false for surfaces nobody can see (outside
+// faces, undersides on the floor, backs pressed to a wall); their share of the
+// budget goes to what is visible. The kept fraction is estimated up front.
+export function weightedArea(meshes, keep = null) {
   let a = 0;
+  const p = new THREE.Vector3(), n = new THREE.Vector3();
   for (const m of meshes) {
     const s = new THREE.Vector3(); m.getWorldScale(s);
     m.userData.area = geoArea(m.geometry) * s.x * s.y; // rough for uniform scale
-    a += m.userData.area * m.userData.look.density;
+    m.userData.keep = 1;
+    if (keep) {
+      const sm = (m.userData.sampler = new MeshSurfaceSampler(m).build());
+      const nm = new THREE.Matrix3().getNormalMatrix(m.matrixWorld);
+      let k = 0; const N = 48;
+      for (let i = 0; i < N; i++) { sm.sample(p, n); p.applyMatrix4(m.matrixWorld); n.applyMatrix3(nm).normalize(); if (keep(p, n, m)) k++; }
+      m.userData.keep = Math.max(k / N, 0.02);
+    }
+    a += m.userData.area * m.userData.keep * m.userData.look.density;
   }
   return a;
 }
 
 // perPoint: (worldPos, worldNormal) -> { sun, ao }
-export function sampleMesh(mesh, perM2, material, light) {
+export function sampleMesh(mesh, perM2, material, light, keep = null) {
   const look = mesh.userData.look;
-  const n = Math.max(12, Math.round(mesh.userData.area * look.density * perM2));
+  const kf = mesh.userData.keep ?? 1;
+  const n = Math.max(12, Math.round(mesh.userData.area * kf * look.density * perM2));
   const edgeSegs = [];
   if (look.edges) {
     const eg = new THREE.EdgesGeometry(mesh.geometry, 28);
     const ep = eg.attributes.position;
-    for (let i = 0; i < ep.count; i += 2) edgeSegs.push([new THREE.Vector3().fromBufferAttribute(ep, i), new THREE.Vector3().fromBufferAttribute(ep, i + 1)]);
+    for (let i = 0; i < ep.count; i += 2) {
+      const e = [new THREE.Vector3().fromBufferAttribute(ep, i), new THREE.Vector3().fromBufferAttribute(ep, i + 1)];
+      const mid = e[0].clone().add(e[1]).multiplyScalar(0.5).applyMatrix4(mesh.matrixWorld);
+      if (!keep || keep(mid, null, mesh)) edgeSegs.push(e);
+    }
     eg.dispose();
   }
   const edgeSpacing = 0.022 / Math.sqrt(Math.min(2.5, look.density));
@@ -165,7 +182,7 @@ export function sampleMesh(mesh, perM2, material, light) {
   const total = n + ne;
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
   const aA = new Float32Array(total * 4), aB = new Float32Array(total * 3);
-  const sampler = new MeshSurfaceSampler(mesh).build();
+  const sampler = mesh.userData.sampler || new MeshSurfaceSampler(mesh).build(); delete mesh.userData.sampler;
   const base = new THREE.Color(look.color);
   const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
   const center = new THREE.Vector3(); mesh.geometry.computeBoundingBox(); mesh.geometry.boundingBox.getCenter(center);
@@ -194,10 +211,12 @@ export function sampleMesh(mesh, perM2, material, light) {
     return false;
   };
   let i = 0, tries = 0;
-  while (i < n && tries < n * 4) {
+  const maxTries = n * 4 / kf;
+  while (i < n && tries < maxTries) {
     tries++;
     sampler.sample(tmpP, tmpN);
-    if (tries < n * 3.5 && near(tmpP)) continue;
+    if (keep) { wp.copy(tmpP).applyMatrix4(mesh.matrixWorld); wn.copy(tmpN).applyMatrix3(nm).normalize(); if (!keep(wp, wn, mesh)) continue; }
+    if (tries < maxTries * 0.87 && near(tmpP)) continue;
     const q = tmpP.clone(), k = key(Math.floor(q.x / cell), Math.floor(q.y / cell), Math.floor(q.z / cell));
     (grid.get(k) || grid.set(k, []).get(k)).push(q);
     write(i++, tmpP, tmpN, false);
