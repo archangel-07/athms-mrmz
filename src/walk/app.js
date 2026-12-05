@@ -11,11 +11,13 @@ import { makePointMaterial, makeBackingMaterial, MAX_LIGHTS } from './pointmat.j
 import { sampleMesh, weightedArea, bakeShadow, lightFns } from './points.js';
 import { Post } from './post.js';
 import { Walker } from './controls.js';
+import { buildHall, HALL } from './hall.js';
 import { makeReactor } from './react.js';
 import { reduced } from '../lib/motion.js';
 import { state, ALL, CHAPTERS, LITTLE } from '../lib/state.js';
-import { sparkle, lemonNote } from '../lib/fx.js';
-import { ui, lemons as LEMON, chapters as CH, little as LT } from '../content/copy.js';
+import { sparkle, lemonNote, reveal } from '../lib/fx.js';
+import { lace } from '../lib/lace.js';
+import { ui, lemons as LEMON, chapters as CH, little as LT, prologue as BEATS } from '../content/copy.js';
 import { openTextView } from '../ui/textview.js';
 import { runChapter, runLittle } from '../ui/chapters.js';
 import { openLetter } from '../ui/letter.js';
@@ -27,6 +29,10 @@ const params = new URLSearchParams(location.search);
 const WINDOWS = [[1.75, 0], [8.0, 0], [4.9, 8]]; // window centres (x, z)
 const START = { x: 1.65, z: 7.3, yaw: -0.35 }; // just inside the front door, looking into the living room
 const V = new THREE.Vector3();
+const NIGHT = new THREE.Color('#140C20'), DAY = new THREE.Color('#E9DDF5');
+const D_ = 8; // apartment depth (z)
+// the window light takes on the color of the last thing she opened
+const STORY_LIGHT = { c1: '#F7C6CF', c2: '#FFCF9A', c3: '#F9C3A8', c4: '#F4B3C4', c5: '#CFE0F4', c6: '#DCCBF4', a: '#F0D2B4', b: '#F8C4CF', c: '#D2CCF6', d: '#F6DCC0' };
 
 export async function start() {
   const canvas = $('#gl');
@@ -88,9 +94,49 @@ class Walk {
     this.meshes = meshes;
     this.walls = meshes.filter((m) => m.userData.look.kind === 'wall');
 
+    this.walker = new Walker(this.cam, this.r.domElement, colliders, START);
+    this.walker.enabled = false;
+    this.walker.reduced = reduced();
+    this.walker.onTap = (x, y) => this.tap(x, y);
+    this.walker.onFirstMove = () => this.hintEl?.classList.add('is-gone');
+    // footsteps: wood everywhere, tile in the bathroom; feet alternate left and right
+    this.walker.onStep = (foot, pace) => {
+      const p = this.walker.pos, tile = roomOf(p.x, p.y) === 'bath';
+      audio.play(tile ? 'step_tile' : 'step_wood', { volume: (tile ? 0.2 : 0.24) * (0.55 + 0.45 * pace), pan: foot ? 0.12 : -0.12 });
+    };
+    // taps on the scene during a chapter ("pick them up" also works by tapping the object)
+    this.r.domElement.addEventListener('click', () => { if (this.mode === 'chapter' && this.onTap) this.onTap(); });
+    this.lights = LIGHTS.map(([x, y, z, range, col, zone, id]) => ({ id, p: new THREE.Vector3(x, y, z), range, col: new THREE.Color(col), zone, k: id === 'ring' || id === 'oven' ? 0 : id === 'monitor' ? 0.35 : 1 }));
+    this.lightK0 = Object.fromEntries(this.lights.map((l) => [l.id, l.k]));
+    this.ui();
+
+    // the prologue's hallway is small: sample it now and start there
+    this.buildHall();
+    try { this.react = makeReactor(Howler.ctx, Howler.masterGain); } catch (e) { console.warn('no analyser', e); }
+    addEventListener('resize', () => this.resize());
+    this.resize();
+    this.loop = this.loop.bind(this);
+    requestAnimationFrame(this.loop);
+    const first = !state.get().seenPrologue;
+    if (first) this.startPrologue(); else this.mode = 'loading';
+
+    // the apartment: sampled a little at a time so the prologue never stutters
+    // (start() returns now, so the gate can go)
+    this.aptReady = (async () => {
+      await this.sampleApartment();
+      this.boothPhotos();
+      this.motes();
+      this.sparkles();
+      this.shafts();
+      if (!first) { this.u.uGlobalFade.value = 0; this.enterWalk(); gsap.to(this.u.uGlobalFade, { value: 1, duration: 1.2, ease: 'sine.inOut' }); }
+    })();
+    this.aptReady.catch((e) => console.error(e));
+  }
+
+  async sampleApartment() {
+    const meshes = this.meshes, colliders = this.colliders;
     // sun shadow, baked once into each point
-    const sunDir = this.u.uSunDir.value;
-    const shadowAt = bakeShadow(this.r, this.scene, meshes, sunDir, this.phone ? 1024 : 2048);
+    const shadowAt = bakeShadow(this.r, this.scene, meshes, this.u.uSunDir.value, this.phone ? 1024 : 2048);
     const light = lightFns(shadowAt, colliders, H);
     const keep = makeKeep(colliders);
     const perM2 = this.budget / weightedArea(meshes, keep);
@@ -103,8 +149,9 @@ class Walk {
       if (!this.groupU[key]) { const m = this.mat.clone(); m.uniforms = { ...this.u, uPulse: { value: 0 } }; this.groupU[key] = m; }
       return this.groupU[key];
     };
-    let total = 0;
+    let total = 0, t = performance.now();
     for (const m of meshes) {
+      if (performance.now() - t > (this.mode === "prologue" ? 10 : 40)) { await new Promise((r) => setTimeout(r, 0)); t = performance.now(); }
       const lk = m.userData.look, key = m.userData.spot || (m.userData.lemonId && `lemon:${m.userData.lemonId}`);
       let mat = key ? groupMat(key) : this.mat;
       if (lk.own) { const base = mat; mat = base.clone(); mat.uniforms = { ...base.uniforms, uGlow: { value: 0 }, uOpacity: { value: lk.fade ? 0 : 1 } }; }
@@ -116,35 +163,118 @@ class Walk {
       if (lk.emissive < 0.3 && !lk.own && lk.kind !== 'glass') m.material = makeBackingMaterial(lk.color, this.u, lk.side === 2 ? THREE.DoubleSide : THREE.FrontSide);
     }
     this.total = total;
-    this.boothPhotos();
+  }
 
-    // practical lights (all on desktop, the three nearest on phones); k = how far on
-    this.lights = LIGHTS.map(([x, y, z, range, col, zone, id]) => ({ id, p: new THREE.Vector3(x, y, z), range, col: new THREE.Color(col), zone, k: id === 'ring' || id === 'oven' ? 0 : id === 'monitor' ? 0.35 : 1 }));
-    this.lightK0 = Object.fromEntries(this.lights.map((l) => [l.id, l.k]));
-    this.motes();
-    this.sparkles();
+  // ---------------------------------------------------------------- prologue
+  buildHall() {
+    const H0 = buildHall();
+    this.hall = H0;
+    this.hscene = new THREE.Scene(); this.hscene.add(H0.root);
+    H0.root.updateMatrixWorld(true);
+    this.hallHome = [];
+    H0.root.traverse((o) => this.hallHome.push({ o, p: o.position.clone(), r: o.rotation.clone() }));
+    this.hcam = new THREE.PerspectiveCamera(60, 1, 0.03, 30);
+    const hm = this.hmat = makePointMaterial(), hu = this.hu = hm.uniforms;
+    // night: no sun, a dim violet sky through nothing, the hallway's own panels
+    hu.uSunCol.value.setRGB(0, 0, 0); hu.uSky.value.set('#4A3D66'); hu.uGround.value.set('#2E2438'); hu.uFill.value = 0.5;
+    hu.uFogCol.value.set('#1E1430'); hu.uFogNear.value = 3; hu.uFogFar.value = 15;
+    const meshes = []; H0.root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    const light = lightFns(null, H0.colliders, HALL.h);
+    const perM2 = (this.phone ? 45000 : 90000) / weightedArea(meshes);
+    this.hallSize = 1.05 / Math.sqrt(perM2);
+    for (const m of meshes) {
+      const lk = m.userData.look;
+      let mat = hm;
+      if (lk.own) { mat = hm.clone(); mat.uniforms = { ...hu, uGlow: { value: 0 }, uOpacity: { value: 1 } }; }
+      m.userData.pts = sampleMesh(m, perM2, mat, light);
+      if (lk.emissive < 0.3 && !lk.own && lk.kind !== 'glass') m.material = makeBackingMaterial(lk.color, hu);
+    }
+    this.hallLights = H0.lights.map(([x, y, z, range, col]) => ({ p: new THREE.Vector3(x, y, z), range, col: new THREE.Color(col) }));
+  }
 
-    this.walker = new Walker(this.cam, this.r.domElement, colliders, START);
-    this.walker.reduced = reduced();
-    this.walker.onTap = (x, y) => this.tap(x, y);
-    this.walker.onFirstMove = () => this.hintEl?.classList.add('is-gone');
-    // footsteps: wood everywhere, tile in the bathroom; feet alternate left and right
-    this.walker.onStep = (foot, pace) => {
-      const p = this.walker.pos, tile = roomOf(p.x, p.y) === 'bath';
-      audio.play(tile ? 'step_tile' : 'step_wood', { volume: (tile ? 0.2 : 0.24) * (0.55 + 0.45 * pace), pan: foot ? 0.12 : -0.12 });
+  startPrologue({ fromReset = false } = {}) {
+    this.mode = 'prologue';
+    document.body.classList.add('is-night');
+    this.medals.hidden = true; this.spotNav.hidden = true; this.roomsBtn.hidden = true;
+    $('#readtext').hidden = false;
+    for (const h of this.hallHome) { h.o.position.copy(h.p); h.o.rotation.copy(h.r); }
+    const { him, her } = this.hall;
+    const faces = [him.userData.face, her.userData.face].map((f) => f.userData.pts.material.uniforms.uGlow);
+    faces.forEach((g) => { g.value = 0; });
+    const hu = this.hu;
+    hu.uGlobalFade.value = 0;
+    gsap.to(hu.uGlobalFade, { value: 1, duration: reduced() ? 0.6 : 2.4, ease: 'sine.inOut', delay: fromReset ? 0.2 : 0.3 });
+    const D = (s) => (reduced() ? 0.01 : s);
+    const camS = this.camS = { x: 0, y: 1.6, z: 3.3, ly: 1.18 };
+
+    // beats UI
+    const wrap = document.createElement('section'); wrap.className = 'beats'; wrap.setAttribute('aria-label', 'The night we met');
+    const box = document.createElement('div'); box.className = 'beats__box';
+    const txt = document.createElement('p'); txt.className = 'beats__text'; txt.setAttribute('aria-live', 'polite');
+    box.append(txt);
+    const next = document.createElement('button'); next.type = 'button'; next.className = 'btn btn--ghost beats__next'; next.textContent = ui.next;
+    wrap.append(box, next);
+    const zone = document.createElement('button'); zone.type = 'button'; zone.className = 'tapzone'; zone.tabIndex = -1; zone.setAttribute('aria-hidden', 'true');
+    $('#app').append(zone, wrap);
+
+    let i = -1, busy = false;
+    const beatAnims = [
+      () => {},
+      () => { // she leans against him
+        gsap.to(her.userData.body.rotation, { z: -0.13, duration: D(1.4), ease: 'sine.inOut' });
+        gsap.to(her.position, { x: -0.13, duration: D(1.4), ease: 'sine.inOut' });
+        gsap.to(camS, { z: 2.75, y: 1.55, duration: D(2.2), ease: 'sine.inOut' });
+      },
+      () => { // turns around, looks up
+        gsap.to(her.userData.body.rotation, { z: 0, duration: D(0.9), ease: 'sine.inOut' });
+        gsap.to(her.position, { x: -0.3, z: 0.3, duration: D(1.1), ease: 'sine.inOut' });
+        gsap.to(her.rotation, { y: 0.75, duration: D(1.4), ease: 'power2.inOut' });
+        gsap.to(her.userData.head.rotation, { x: -0.32, duration: D(1.2), delay: D(0.6), ease: 'sine.out' });
+        gsap.to(him.rotation, { y: -0.85, duration: D(1.4), delay: D(0.3), ease: 'sine.inOut' });
+        gsap.to(camS, { z: 2.25, y: 1.52, x: 0.15, duration: D(2.4), ease: 'sine.inOut' });
+      },
+      () => { // smile back
+        gsap.to(him.userData.head.rotation, { x: 0.16, duration: D(1), ease: 'sine.inOut' });
+        gsap.to(faces, { value: 0.22, duration: 1.6, ease: 'sine.inOut' });
+        gsap.to(camS, { z: 1.95, y: 1.5, duration: D(3), ease: 'sine.inOut' });
+        this.rip(him.userData.head.getWorldPosition(new THREE.Vector3()), 0.6, this.hu);
+      },
+    ];
+    const step = () => {
+      if (busy) return;
+      i++;
+      audio.play('tap');
+      if (i >= BEATS.length) { busy = true; cleanup(); this.dawn(); return; }
+      busy = true; setTimeout(() => { busy = false; }, 650);
+      if (i === 0) { box.classList.add('is-on'); lace(box, { dur: 900 }); }
+      reveal(txt, BEATS[i], { chunk: 3, gap: 0.2 });
+      beatAnims[i]();
     };
-    // taps on the scene during a chapter ("pick them up" also works by tapping the object)
-    this.r.domElement.addEventListener('click', () => { if (this.mode === 'chapter' && this.onTap) this.onTap(); });
-    this.ui();
+    const cleanup = () => {
+      gsap.to(wrap, { opacity: 0, duration: 0.5, onComplete: () => wrap.remove() });
+      zone.remove();
+    };
+    next.addEventListener('click', step);
+    zone.addEventListener('click', () => step());
+    gsap.delayedCall(fromReset ? 1.2 : 1.8, () => { step(); next.focus({ preventScroll: true }); });
+  }
 
-    try { this.react = makeReactor(Howler.ctx, Howler.masterGain); } catch (e) { console.warn('no analyser', e); }
-    addEventListener('resize', () => this.resize());
-    this.resize();
-    this.loop = this.loop.bind(this);
-    requestAnimationFrame(this.loop);
-    audio.roomTones();
-    audio.play('handle', { volume: 0.5, delay: 0.4 }); // she has just come in the front door
-    this.enterWalk();
+  async dawn() {
+    await this.aptReady; // almost always long done by now
+    this.mode = 'dawn';
+    audio.play('whoosh');
+    const w = this.walker; w.pos.set(START.x, START.z); w.yaw = START.yaw; w.pitch = -0.04; w.update(0.016);
+    this.u.uGlobalFade.value = 1;
+    gsap.delayedCall(1.2, () => document.body.classList.remove('is-night'));
+    const cu = this.post.comp.uniforms;
+    const done = () => { cu.uWipe.value = -1; this.enterWalk(); };
+    if (reduced()) { // a fade instead of the wipe
+      this.u.uGlobalFade.value = 0; this.mode = 'dawnfade';
+      gsap.timeline({ onComplete: done }).to(this.hu.uGlobalFade, { value: 0, duration: 0.6 }).add(() => { this.mode = 'walk-in'; }).to(this.u.uGlobalFade, { value: 1, duration: 0.8 });
+      return;
+    }
+    cu.uWipe.value = -0.15;
+    gsap.to(cu.uWipe, { value: 1.2, duration: 3, ease: 'sine.inOut', onComplete: done });
   }
 
   // Every object's starting transform, so the final button can put the apartment back.
@@ -178,7 +308,7 @@ class Walk {
   // ---------------------------------------------------------------- ui
   ui() {
     const app = $('#app');
-    this.hintEl = document.createElement('p'); this.hintEl.className = 'walk-hint';
+    this.hintEl = document.createElement('p'); this.hintEl.className = 'walk-hint is-gone';
     this.hintEl.textContent = this.touch ? 'Drag to look, stick to move.' : 'Click to look around, WASD or arrows to walk.';
     this.label = document.createElement('button'); this.label.type = 'button'; this.label.className = 'walk-label'; this.label.hidden = true; this.label.tabIndex = -1;
     this.label.addEventListener('click', (e) => { e.stopPropagation(); this.activate(this.target); });
@@ -265,6 +395,7 @@ class Walk {
 
   refresh() {
     const s = state.get();
+    this.tintShafts();
     let n = 0;
     for (const id of ALL) {
       const done = s.done.includes(id); if (done) n++;
@@ -284,6 +415,10 @@ class Walk {
     dispatchEvent(new Event('ofy:hub'));
     state.set('seenPrologue', true);
     this.mode = 'walk';
+    this.walker.enabled = true;
+    if (!this.tones) { this.tones = true; audio.roomTones(); }
+    audio.play('handle', { volume: 0.5, delay: 0.3 }); // she has just come in the front door
+    this.hintEl.classList.remove('is-gone'); this.walker.moved = false;
     this.medals.hidden = false; this.spotNav.hidden = false; this.roomsBtn.hidden = false;
     $('#readtext').hidden = false;
     this.checkMirror(false);
@@ -368,7 +503,7 @@ class Walk {
     else if (o.spot && hit.distance < 4.5) this.openSpot(o.spot);
   }
 
-  rip(p, amp = 1) { this.u.uRip.value[this.ripI++ % 4].set(p.x, p.y, p.z, this.clock - (1 - Math.min(1, amp)) * 0.3); }
+  rip(p, amp = 1, u = this.u) { u.uRip.value[this.ripI++ % 4].set(p.x, p.y, p.z, this.clock - (1 - Math.min(1, amp)) * 0.3); }
 
   // screen position (css px) of an object + local offset
   project(obj, off = [0, 0, 0]) {
@@ -406,7 +541,7 @@ class Walk {
     const pos = new THREE.Vector3(...v.pos).sub(look).multiplyScalar(k).add(look);
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, look, new THREE.Vector3(0, 1, 0)));
     const ox = portrait ? 0 : landPhone ? 0.22 : (w >= 900 ? (little ? 0 : 0.17) : 0);
-    const oy = portrait ? (little ? 0.2 : 0.27) : (w >= 900 ? (little ? 0.14 : 0) : (little ? 0.16 : 0.24));
+    const oy = portrait ? (little ? 0.18 : 0.24) : (w >= 900 ? (little ? 0.14 : 0) : (little ? 0.12 : 0.2));
     return { pos, q, ox, oy };
   }
 
@@ -525,6 +660,56 @@ class Walk {
 
   light(id, k, dur = 1) { const l = this.lights.find((x) => x.id === id); if (l) gsap.to(l, { k, duration: dur, ease: 'sine.inOut' }); }
 
+  // Light shafts through the three windows: soft additive beams that drift, in
+  // a color that follows the story (the last thing she opened tints the light).
+  shafts() {
+    const sun = this.u.uSunDir.value.clone();
+    const into = new THREE.Vector3(0.12, -0.42, 1).normalize(); // north windows: soft sky light falling into the room
+    const wins = [
+      { x0: 1.25, x1: 2.25, y0: 1.25, y1: 2.25, z: 0.05, d: into, len: 3.0 },
+      { x0: 7.45, x1: 8.55, y0: 1.15, y1: 2.15, z: 0.05, d: into, len: 2.6 },
+      { x0: 3.8, x1: 6.0, y0: 0.85, y1: 2.3, z: D_ - 0.05, d: sun.clone().negate(), len: 0 },
+    ];
+    this.shaftU = { uCol: { value: new THREE.Color('#FFE6C4') }, uTime: this.u.uClock, uI: { value: 0.11 }, uFade: this.u.uGlobalFade };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.shaftU, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: 'attribute float aT; varying float vT; varying vec3 vW, vN; void main(){ vT = aT; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: `uniform vec3 uCol; uniform float uTime, uI, uFade; varying float vT; varying vec3 vW, vN;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+        void main(){
+          vec3 v = normalize(cameraPosition - vW);
+          float edge = pow(1.0 - abs(dot(v, normalize(vN))), 1.5); // thin at the sides, like dust catching light
+          float fall = smoothstep(0.0, 0.12, vT) * (1.0 - smoothstep(0.55, 1.0, vT));
+          float n = 0.65 + 0.35 * vn(vW.xz * 3.0 + vW.y * 2.0 + uTime * 0.12);
+          float a = (0.35 + 0.65 * (1.0 - edge)) * fall * n * uI * uFade;
+          gl_FragColor = vec4(uCol * a, 1.0);
+        }`,
+    });
+    for (const w of wins) {
+      const c = [[w.x0, w.y0], [w.x1, w.y0], [w.x1, w.y1], [w.x0, w.y1]].map(([x, y]) => new THREE.Vector3(x, y, w.z));
+      const far = c.map((p) => { const L = w.len || Math.min(6, (p.y + 0.02) / -w.d.y); return p.clone().addScaledVector(w.d, L); });
+      const pos = [], t = [];
+      const quad = (a, b, cc, d, ta, tb) => { pos.push(...a, ...b, ...cc, ...a, ...cc, ...d); t.push(ta, ta, tb, ta, tb, tb); };
+      for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; quad(c[i].toArray(), c[j].toArray(), far[j].toArray(), far[i].toArray(), 0, 1); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aT', new THREE.Float32BufferAttribute(t, 1));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat); m.renderOrder = 1; m.frustumCulled = false;
+      this.scene.add(m);
+    }
+    this.tintShafts(false);
+  }
+
+  tintShafts(animate = true) {
+    if (!this.shaftU) return;
+    const s = state.get();
+    const last = s.done[s.done.length - 1];
+    const hex = s.letter ? '#C9A8F0' : state.mirrorOpen() ? '#F6D9A0' : (STORY_LIGHT[last] || '#FFE6C4');
+    const c = new THREE.Color(hex), u = this.shaftU.uCol.value;
+    if (animate) gsap.to(u, { r: c.r, g: c.g, b: c.b, duration: 3, ease: 'sine.inOut' }); else u.copy(c);
+  }
+
   // a small soft cloud of points (steam, drops)
   puff({ color = '#FFFFFF', size = 0.01, r = 0.05, n = 40, additive = true } = {}) {
     const pos = new Float32Array(n * 3);
@@ -617,12 +802,9 @@ class Walk {
     this.refresh();
     document.body.classList.remove('is-night');
     this.post.comp.uniforms.uExposure.value = 1.12;
-    const w = this.walker; w.pos.set(START.x, START.z); w.yaw = START.yaw; w.pitch = -0.04; w.enabled = true;
+    const w = this.walker; w.pos.set(START.x, START.z); w.yaw = START.yaw; w.pitch = -0.04; w.enabled = false;
     this.view.ox = 0; this.view.oy = 0;
-    this.mode = 'walk'; w.update(0.016);
-    audio.play('handle', { volume: 0.5, delay: 0.6 });
-    gsap.to(this.u.uGlobalFade, { value: 1, duration: 1.6, ease: 'sine.inOut', delay: 0.3 });
-    this.enterWalk();
+    this.startPrologue({ fromReset: true });
   }
 
   // ---------------------------------------------------------------- ambience
@@ -697,6 +879,11 @@ class Walk {
     this.post.setSize(w, h, this.dpr);
     this.u.uProj.value = (h * this.dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)));
     this.u.uMaxPx.value = 30 * this.dpr;
+    if (this.hcam) {
+      this.hcam.aspect = w / h; this.hcam.fov = w < h ? 74 : 58; this.hcam.updateProjectionMatrix();
+      this.hu.uProj.value = (h * this.dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(this.hcam.fov / 2)));
+      this.hu.uMaxPx.value = 30 * this.dpr;
+    }
   }
 
   adapt(dt) {
@@ -715,38 +902,60 @@ class Walk {
     if (document.hidden) { this.last = now; return; }
     const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
     this.clock += dt; this.frame++;
-    const u = this.u, motion = reduced() ? 0 : 1;
+    const u = this.u, hu = this.hu, motion = reduced() ? 0 : 1;
     let energy = 0;
     if (this.react) {
       const m = this.react.update(dt, this.clock);
       energy = m.energy;
       u.uMusic.value.set(m.bass, m.mid, m.treble, m.beat).multiplyScalar(motion);
+      hu.uMusic.value.copy(u.uMusic.value);
     }
     this.t += dt * (1 + 0.5 * energy * motion);
-    u.uTime.value = this.t; u.uClock.value = this.clock; u.uMotion.value = motion;
+    for (const x of [u, hu]) { x.uTime.value = this.t; x.uClock.value = this.clock; x.uMotion.value = motion; x.uDensity.value = this.density; }
+    const mode = this.mode;
+    const hall = mode === 'prologue' || mode === 'dawn' || mode === 'dawnfade';
+    const apt = this.baseSize && (mode !== 'prologue' && mode !== 'loading' && mode !== 'dawnfade');
 
-    if (this.mode === 'walk' || this.mode === 'glide') this.walker.update(dt);
-    else { this.walker.smVel.multiplyScalar(0.9); this.walker.yawVel *= 0.9; }
-    this.ambience();
-    const w = innerWidth, h = innerHeight;
-    if (this.view.ox || this.view.oy) this.cam.setViewOffset(w, h, this.view.ox * w, this.view.oy * h, w, h); else this.cam.clearViewOffset();
-    this.cam.updateMatrixWorld();
-    const right = V.set(1, 0, 0).applyQuaternion(this.cam.quaternion);
-    u.uCamVel.value.copy(this.walker.smVel).multiplyScalar(motion); u.uCamRight.value.copy(right); u.uYawVel.value = this.walker.yawVel * motion;
-
-    // practical lights: phones get the three nearest that are on
-    const L = this.lights.filter((l) => l.k > 0.01).map((l) => ({ l, d: l.p.distanceTo(this.cam.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
-    u.uNL.value = L.length;
-    L.forEach(({ l }, i) => { u.uLPos.value[i].set(l.p.x, l.p.y, l.p.z, l.range); u.uLCol.value[i].set(l.col.r * l.k, l.col.g * l.k, l.col.b * l.k, l.zone); });
-
-    u.uDensity.value = this.density;
-    u.uSize.value = this.baseSize / Math.sqrt(this.density);
-    this.highlight();
-    this.chTick?.(this.clock, dt);
-    if (this.clock > (this.nextGlint ??= 6)) { this.nextGlint = this.clock + 9 + Math.random() * 2; this.glint(); }
-    this.post.render(() => this.r.render(this.scene, this.cam), this.clock);
-    this.adapt(dt);
-    if (this.dbgText && this.frame % 20 === 0) this.dbgText.textContent = `${Math.round(1 / Math.max(dt, 1e-3))} fps · ${Math.round(this.total * this.density / 1000)}k pts · dpr ${this.dpr}`;
+    if (hall) {
+      const c = this.camS, hc = this.hcam;
+      const sway = motion * 0.012;
+      hc.position.set(c.x + Math.sin(this.clock * 0.21) * sway, c.y + Math.sin(this.clock * 0.17 + 1) * sway * 0.5, c.z);
+      hc.lookAt(c.x * 0.3, c.ly, -3); hc.updateMatrixWorld();
+      hu.uSize.value = this.hallSize / Math.sqrt(this.density);
+      const L = this.hallLights.map((l) => ({ l, d: l.p.distanceTo(hc.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
+      hu.uNL.value = L.length;
+      L.forEach(({ l }, i) => { hu.uLPos.value[i].set(l.p.x, l.p.y, l.p.z, l.range); hu.uLCol.value[i].set(l.col.r, l.col.g, l.col.b, 0); });
+    }
+    if (apt) {
+      if (mode === 'walk' || mode === 'glide') this.walker.update(dt);
+      else { this.walker.smVel.multiplyScalar(0.9); this.walker.yawVel *= 0.9; }
+      if (mode !== 'dawn') this.ambience();
+      const w = innerWidth, h = innerHeight;
+      if (this.view.ox || this.view.oy) this.cam.setViewOffset(w, h, this.view.ox * w, this.view.oy * h, w, h); else this.cam.clearViewOffset();
+      this.cam.updateMatrixWorld();
+      const right = V.set(1, 0, 0).applyQuaternion(this.cam.quaternion);
+      u.uCamVel.value.copy(this.walker.smVel).multiplyScalar(motion); u.uCamRight.value.copy(right); u.uYawVel.value = this.walker.yawVel * motion;
+      // practical lights: phones get the three nearest that are on
+      const L = this.lights.filter((l) => l.k > 0.01).map((l) => ({ l, d: l.p.distanceTo(this.cam.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
+      u.uNL.value = L.length;
+      L.forEach(({ l }, i) => { u.uLPos.value[i].set(l.p.x, l.p.y, l.p.z, l.range); u.uLCol.value[i].set(l.col.r * l.k, l.col.g * l.k, l.col.b * l.k, l.zone); });
+      u.uSize.value = this.baseSize / Math.sqrt(this.density);
+      this.highlight();
+      this.chTick?.(this.clock, dt);
+      if (this.clock > (this.nextGlint ??= 6)) { this.nextGlint = this.clock + 9 + Math.random() * 2; this.glint(); }
+    }
+    const r = this.r;
+    const drawHall = () => { r.setClearColor(NIGHT, 1); r.clear(); r.render(this.hscene, this.hcam); };
+    const drawApt = () => { r.setClearColor(DAY, 1); r.clear(); r.render(this.scene, this.cam); };
+    if (mode === 'dawn') {
+      const rt = this.post.wipeTarget();
+      r.setRenderTarget(rt); drawHall();
+      this.post.render(drawApt, this.clock, rt.texture);
+    } else if (hall) this.post.render(drawHall, this.clock);
+    else if (apt) this.post.render(drawApt, this.clock);
+    else this.post.render(() => { r.setClearColor(DAY, 1); r.clear(); }, this.clock);
+    if (mode === 'walk' || mode === 'prologue') this.adapt(dt);
+    if (this.dbgText && this.frame % 20 === 0) this.dbgText.textContent = `${Math.round(1 / Math.max(dt, 1e-3))} fps · ${Math.round((hall ? 0 : this.total || 0) * this.density / 1000)}k pts · dpr ${this.dpr} · ${mode}`;
   }
 }
 

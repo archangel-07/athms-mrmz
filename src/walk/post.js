@@ -60,7 +60,7 @@ export class Post {
             vec2 px = vUv * uRes;
             float e = vUv.y + (vn(px / 22.0 + vec2(0.0, uTime * 0.6)) - 0.5) * 0.08 + (vn(px / 90.0) - 0.5) * 0.05;
             float m = 1.0 - smoothstep(uWipe - 0.04, uWipe + 0.04, e);
-            vec3 other = texture2D(tWipe, vUv).rgb;
+            vec3 other = tone(texture2D(tWipe, vUv).rgb);
             float front = exp(-pow((e - uWipe) / 0.06, 2.0));
             c = mix(other, c, m);
             c = mix(c, mix(uGold, uFront, 0.55) * 1.1, front * 0.75);
@@ -80,12 +80,19 @@ export class Post {
     this.hw = W >> 1; this.hh = H >> 1;
   }
 
+  // the second image for the dawn wipe (drawn by the caller into this target)
+  wipeTarget() {
+    if (!this.wipeRT) this.wipeRT = new THREE.WebGLRenderTarget(this.main.width, this.main.height, { type: this.type, samples: this.main.samples, depthBuffer: true });
+    if (this.wipeRT.width !== this.main.width || this.wipeRT.height !== this.main.height) this.wipeRT.setSize(this.main.width, this.main.height);
+    return this.wipeRT;
+  }
+
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.scene, this.cam); }
 
   // draw(fn): fn renders the 3D scene into the bound target
   render(drawScene, t, wipeTexture = null) {
     const r = this.r;
-    r.setRenderTarget(this.main); r.clear(); drawScene();
+    r.setRenderTarget(this.main); drawScene();
     this.bright.uniforms.tSrc.value = this.main.texture; this.pass(this.bright, this.a);
     for (let i = 0; i < this.blurPasses; i++) {
       const s = 1 + i;

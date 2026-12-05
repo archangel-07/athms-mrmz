@@ -9,11 +9,12 @@ export const MAX_LIGHTS = 6;
 // dots read as the same surface in shadow instead of empty space.
 export function makeBackingMaterial(color, u, side = THREE.FrontSide) {
   return new THREE.ShaderMaterial({ side,
-    uniforms: { uColor: { value: new THREE.Color(color) }, uFogCol: u.uFogCol, uFogNear: u.uFogNear, uFogFar: u.uFogFar, uGlobalFade: u.uGlobalFade },
+    uniforms: { uColor: { value: new THREE.Color(color) }, uFogCol: u.uFogCol, uFogNear: u.uFogNear, uFogFar: u.uFogFar, uGlobalFade: u.uGlobalFade, uSky: u.uSky, uGround: u.uGround, uFill: u.uFill },
     polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 6,
     vertexShader: `varying vec3 vN; varying float vD; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform vec3 uColor, uFogCol; uniform float uFogNear, uFogFar, uGlobalFade; varying vec3 vN; varying float vD;
-      void main(){ vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); vec3 c = uColor * (0.8 + 0.06 * n.y + 0.03 * n.z);
+    fragmentShader: `uniform vec3 uColor, uFogCol, uSky, uGround; uniform float uFogNear, uFogFar, uGlobalFade, uFill; varying vec3 vN; varying float vD;
+      void main(){ vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
+        vec3 c = uColor * mix(uGround, uSky, n.y * 0.25 + 0.75) * uFill * 0.98; // the sky's fill only, as in the dots' shadow
         c = mix(c, uFogCol, smoothstep(uFogNear, uFogFar, vD) * 0.65); gl_FragColor = vec4(c * uGlobalFade, 1.0); }`,
   });
 }

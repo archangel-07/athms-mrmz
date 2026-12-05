@@ -186,7 +186,7 @@ export function buildApartment(root, colliders) {
     c6: { obj: 'clock', label: 'The wall clock', tip: 'the clock', view: { pos: [1.4, 1.62, 5.5], look: [0.08, 1.76, 5.45], r: 0.45 } },
     c7: { obj: 'mirror', label: 'The ring light mirror', tip: 'the mirror', locked: true, view: { pos: [3.58, 1.38, 1.28], look: [3.65, 1.06, 0.22], r: 0.6 } },
     a: { obj: 'bink', label: 'The Bink bottle on the counter', tip: 'the bottle', view: { pos: [8.48, 1.25, 1.08], look: [8.6, 0.99, 0.46], r: 0.45 } },
-    b: { obj: 'tulips', label: 'The Lego tulips on the shelf', tip: 'the tulips', view: { pos: [6.9, 1.6, 6.95], look: [6.65, 1.3, 7.74], r: 0.5 } },
+    b: { obj: 'tulips', label: 'The Lego tulips on the shelf', tip: 'the tulips', view: { pos: [6.9, 1.58, 6.95], look: [6.65, 1.36, 7.74], r: 0.5 } },
     c: { obj: 'gaming', label: 'The gaming desk', tip: 'the desk', view: { pos: [8.05, 1.55, 6.25], look: [8.1, 0.98, 7.6], r: 1.0 } },
     d: { obj: 'cork', label: 'The photobooth board on the wall', tip: 'the photobooth strips', view: { pos: [1.75, 1.52, 1.55], look: [0.08, 1.45, 1.5], r: 0.85 } },
   };

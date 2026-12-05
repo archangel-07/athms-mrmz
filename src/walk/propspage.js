@@ -131,7 +131,7 @@ function loop() {
   s.u.uTime.value = t; s.u.uClock.value = t; s.u.uNL.value = Math.min(s.u.uNL.value, MAX_LIGHTS);
   cam.position.set(s.ctr.x + Math.sin(s.az) * Math.cos(s.el) * s.dist, s.ctr.y + Math.sin(s.el) * s.dist, s.ctr.z + Math.cos(s.az) * Math.cos(s.el) * s.dist);
   cam.lookAt(s.ctr);
-  post.render(() => r.render(s.scene, cam), t);
+  post.render(() => { r.setClearColor(0xFBF3EE, 1); r.clear(); r.render(s.scene, cam); }, t);
 }
 build(params.get('p') in LIST ? params.get('p') : 'bed');
 loop();
