@@ -448,6 +448,7 @@ class App {
 
   // ---------------------------------------------------------------- hub
   enterHub({ instant = false }) {
+    dispatchEvent(new Event('ofy:hub'));
     state.set('seenPrologue', true);
     const u = this.u;
     u.uMix.value = 1; u.uSweepOn.value = 0; u.uStyleB.value = 0; u.uScatterB.value = 0; u.uDimB.value = 1;
@@ -560,12 +561,14 @@ class App {
 
   // ---------------------------------------------------------------- letter + reset
   async toLetter() {
+    dispatchEvent(new Event('ofy:leave-hub'));
     this.mode = 'letter';
     state.set('letter', true);
     this.medals.hidden = true; this.spotsEl.hidden = true;
     const u = this.u;
     audio.stopSong();
     audio.mood('letter');
+    audio.play('page', { delay: 0.5 });
     audio.playSong('letter');
     this.lightTo('#BC96E6', 0.5, 2.5);
     body.classList.add('is-night');
