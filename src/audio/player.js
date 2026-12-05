@@ -145,6 +145,7 @@ class Player {
 
   level() { return VOL * (this.ducked ? 0.2 : 1); }
   duck(on) {
+    if (on === this.ducked) return; // never disturb a cross-fade for nothing
     this.ducked = on;
     if (!this.ready) return;
     const g = this.els[this.active].g.gain, now = Howler.ctx.currentTime;

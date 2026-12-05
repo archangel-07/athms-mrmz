@@ -1,5 +1,6 @@
 // Photos are never dots: true color, sharp, a paper margin and a stippled lace edge.
 // Space is reserved from the manifest's sizes, so nothing shifts when they decrypt.
+import { player } from '../audio/player.js';
 import * as media from '../lib/media.js';
 import { lace } from '../lib/lace.js';
 
@@ -32,6 +33,14 @@ export function video({ key, label }) {
   fig.append(v);
   lace(fig, { size: 12, inset: -6, dur: 700 });
   fig.ready = media.url(key, 'full').then((u) => { v.src = u; return v.play().catch(() => { v.controls = true; }); });
+  // the songs drop to 20% while a clip plays with its sound on
+  const duck = () => player.duck(fig.isConnected && !v.muted && !v.paused);
+  ['play', 'pause', 'volumechange', 'ended'].forEach((ev) => v.addEventListener(ev, duck));
+  // once the card is closed, stop the clip (a detached video keeps decoding)
+  const watch = setInterval(() => {
+    if (fig.isConnected) return;
+    clearInterval(watch); v.pause(); v.removeAttribute('src'); v.load(); duck();
+  }, 1000);
   return fig;
 }
 
