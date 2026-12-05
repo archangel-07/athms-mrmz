@@ -33,8 +33,8 @@ const TEX = {
   tile: (p, n, c) => { const gx = Math.abs(p.x / 0.3 - Math.round(p.x / 0.3)), gz = Math.abs(p.z / 0.3 - Math.round(p.z / 0.3)); return (gx < 0.04 || gz < 0.04) ? 0.78 : 0.98 + 0.04 * hash(Math.floor(p.x / 0.3), Math.floor(p.z / 0.3)); },
   wood: (p, n, c) => 0.9 + 0.1 * Math.sin((p.x + p.z) * 40 + fbm(p.y * 6, p.x * 3) * 5),
   weave: (p, n, c) => 0.94 + 0.06 * ((Math.sin(p.x * 220) * Math.sin(p.z * 220 + p.y * 220)) > 0 ? 1 : -1) * 0.5 + 0.03 * fbm(p.x * 4, p.z * 4),
-  rug: (p, n, c) => {
-    const dx = p.x - 3.2, dz = p.z - 5.6, r = Math.hypot(dx, dz), a = Math.atan2(dz, dx);
+  rug: (p, n, c, ctr) => {
+    const dx = p.x - ctr.x, dz = p.z - ctr.z, r = Math.hypot(dx, dz), a = Math.atan2(dz, dx);
     if (r > 1.08) { c.set('#55286F'); return 1; }
     if (r > 0.98) { c.set('#FBF3EE'); return 1; }
     const petal = Math.cos(a * 8) * 0.12 + 0.62;
@@ -42,7 +42,35 @@ const TEX = {
     if (r < 0.28) { c.set('#E9DDF5'); return 1; }
     return 0.92 + 0.08 * Math.sin(r * 40);
   },
+  linen: (p, n) => { const [u, v] = uv(p, n); return 0.95 + 0.035 * fbm(u * 18, v * 18) + 0.02 * Math.sin(u * 700) * Math.sin(v * 700); },
+  knit: (p, n) => { const [u, v] = uv(p, n); const col = Math.floor(u / 0.03); const s = Math.sin((v + (col % 2) * 0.012) * 260); return 0.86 + 0.12 * Math.abs(s) + 0.04 * fbm(u * 20, v * 20) - (Math.abs(u / 0.03 - col - 0.5) > 0.45 ? 0.08 : 0); },
+  plush: (p, n) => { const [u, v] = uv(p, n); return 0.92 + 0.08 * fbm(u * 120, v * 120); },
+  terry: (p, n) => { const [u, v] = uv(p, n); return 0.9 + 0.1 * hash(Math.floor(u * 400), Math.floor(v * 400)); },
+  felt: (p, n) => { const [u, v] = uv(p, n); return 0.88 + 0.12 * fbm(u * 80, v * 80); },
+  cork: (p, n, c) => { const [u, v] = uv(p, n); const h = hash(Math.floor(u * 300), Math.floor(v * 300)); if (h > 0.9) c.offsetHSL(0, 0, -0.18); else if (h < 0.08) c.offsetHSL(0, 0, 0.08); return 0.92 + 0.1 * fbm(u * 40, v * 40); },
+  basket: (p, n) => { const [u, v] = uv(p, n); const a = Math.atan2(p.z % 1, p.x % 1); const w = Math.sin(v * 220) * Math.sin(a * 60 + u * 40); return 0.86 + 0.14 * (w > 0 ? 1 : 0.4); },
+  mirror: (p, n, c) => { const [, v] = uv(p, n); c.lerp(TINT.lav, 0.25 + 0.2 * Math.sin(v * 9)); return 1.05; },
+  screen: (p, n, c) => { const [u, v] = uv(p, n); c.lerp(TINT.lilac, 0.35 * (Math.sin(u * 14 + v * 9) * 0.5 + 0.5)); return 1; },
+  keys: (p, n) => { const [u, v] = uv(p, n); const gx = Math.abs(u / 0.019 - Math.round(u / 0.019)), gy = Math.abs(v / 0.019 - Math.round(v / 0.019)); return gx < 0.12 || gy < 0.12 ? 0.45 : 1; },
+  brushed: (p, n) => { const [u, v] = uv(p, n); return 0.94 + 0.06 * Math.sin(u * 900 + fbm(u * 5, v * 300) * 6); },
+  leafy: (p, n) => { const [u, v] = uv(p, n); return 0.85 + 0.2 * fbm(u * 30, v * 30); },
+  clay: (p, n) => { const [u, v] = uv(p, n); return 0.9 + 0.1 * fbm(u * 25, v * 25); },
+  quartz: (p, n, c) => { const [u, v] = uv(p, n); const h = hash(Math.floor(u * 500), Math.floor(v * 500)); if (h > 0.97) c.offsetHSL(0, 0, -0.15); return 0.97 + 0.04 * fbm(u * 6, v * 6); },
+  subway: (p, n) => { // 15 x 7.5 cm tiles, running bond, grout lines
+    const [u, v] = uv(p, n); const row = Math.floor(v / 0.075), uu = u / 0.15 + (row % 2) * 0.5;
+    const gu = Math.abs(uu - Math.round(uu)) * 0.15, gv = Math.abs(v / 0.075 - Math.round(v / 0.075)) * 0.075;
+    return gu < 0.003 || gv < 0.003 ? 0.8 : 0.97 + 0.05 * hash(row, Math.floor(uu));
+  },
+  brownie: (p, n) => { const [u, v] = uv(p, n); return 0.8 + 0.35 * fbm(u * 70, v * 70); },
+  peel: (p, n) => { const [u, v] = uv(p, n); return 0.9 + 0.1 * vnoise(u * 400, v * 400); },
 };
+const TINT = { lav: new THREE.Color('#E9DDF5'), lilac: new THREE.Color('#BC96E6') };
+// a 2D coordinate on the surface: the two axes across the dominant normal axis
+function uv(p, n) {
+  const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+  if (ay >= ax && ay >= az) return [p.x, p.z];
+  return ax > az ? [p.z, p.y] : [p.x, p.y];
+}
 
 // ---- shadow + AO bake helpers ----
 export function bakeShadow(renderer, scene, meshes, sunDir, size) {
@@ -141,11 +169,12 @@ export function sampleMesh(mesh, perM2, material, light) {
   const base = new THREE.Color(look.color);
   const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
   const center = new THREE.Vector3(); mesh.geometry.computeBoundingBox(); mesh.geometry.boundingBox.getCenter(center);
+  const ctr = new THREE.Vector3(); mesh.getWorldPosition(ctr);
   const write = (i, p, nn, edge) => {
     pos.set([p.x, p.y, p.z], i * 3); nor.set([nn.x, nn.y, nn.z], i * 3);
     wp.copy(p).applyMatrix4(mesh.matrixWorld); wn.copy(nn).applyMatrix3(nm).normalize();
     tmpC.copy(base);
-    let k = look.tex && TEX[look.tex] ? TEX[look.tex](wp, wn, tmpC) : 1;
+    let k = look.tex && TEX[look.tex] ? TEX[look.tex](wp, wn, tmpC, ctr) : 1;
     if (edge) k *= 0.72;
     col.set([tmpC.r * k, tmpC.g * k, tmpC.b * k], i * 3);
     const L = light(wp, wn);

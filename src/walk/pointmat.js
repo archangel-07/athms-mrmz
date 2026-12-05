@@ -7,13 +7,13 @@ export const MAX_LIGHTS = 6;
 
 // The surfaces themselves, drawn dim and flat behind the points, so gaps between
 // dots read as the same surface in shadow instead of empty space.
-export function makeBackingMaterial(color, u) {
-  return new THREE.ShaderMaterial({
+export function makeBackingMaterial(color, u, side = THREE.FrontSide) {
+  return new THREE.ShaderMaterial({ side,
     uniforms: { uColor: { value: new THREE.Color(color) }, uFogCol: u.uFogCol, uFogNear: u.uFogNear, uFogFar: u.uFogFar, uGlobalFade: u.uGlobalFade },
     polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 6,
     vertexShader: `varying vec3 vN; varying float vD; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform vec3 uColor, uFogCol; uniform float uFogNear, uFogFar, uGlobalFade; varying vec3 vN; varying float vD;
-      void main(){ vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); vec3 c = uColor * (0.6 + 0.1 * n.y + 0.04 * n.z);
+      void main(){ vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); vec3 c = uColor * (0.7 + 0.1 * n.y + 0.04 * n.z);
         c = mix(c, uFogCol, smoothstep(uFogNear, uFogFar, vD) * 0.65); gl_FragColor = vec4(c * uGlobalFade, 1.0); }`,
   });
 }
@@ -31,7 +31,7 @@ export function makePointMaterial() {
     uMusic: { value: new THREE.Vector4() },
     uRip: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -99, 0, -99)) },
     uFogCol: { value: new THREE.Color('#E9DDF5') }, uFogNear: { value: 4 }, uFogFar: { value: 13 },
-    uPulse: { value: 0 }, uGlobalFade: { value: 1 },
+    uPulse: { value: 0 }, uGlobalFade: { value: 1 }, uGlow: { value: 0 }, uOpacity: { value: 1 },
   };
   const m = new THREE.ShaderMaterial({
     uniforms: u,
@@ -40,7 +40,7 @@ export function makePointMaterial() {
       attribute vec4 aA; // sun, ao, rnd, cat
       attribute vec3 aB; // emissive, zone, size
       attribute vec3 color;
-      uniform float uTime, uClock, uMotion, uDensity, uSize, uProj, uMaxPx, uFill, uYawVel, uFogNear, uFogFar, uPulse, uGlobalFade;
+      uniform float uTime, uClock, uMotion, uDensity, uSize, uProj, uMaxPx, uFill, uYawVel, uFogNear, uFogFar, uPulse, uGlobalFade, uGlow, uOpacity;
       uniform vec3 uSunDir, uSunCol, uSky, uGround, uCamVel, uCamRight, uFogCol;
       uniform vec4 uLPos[${MAX_LIGHTS}], uLCol[${MAX_LIGHTS}];
       uniform int uNL;
@@ -83,16 +83,16 @@ export function makePointMaterial() {
           float att = clamp(1.0 - dl / uLPos[i].w, 0.0, 1.0); att *= att;
           L += uLCol[i].rgb * att * (0.3 + 0.7 * max(dot(n, d / dl), 0.0)) * mix(1.0, ao, 0.6);
         }
-        vec3 c = color * L * (1.0 + 0.25 * uPulse) + color * aB.x * 1.6 + vec3(0.9, 0.75, 0.5) * rip * 0.25;
+        vec3 c = color * L * (1.0 + 0.25 * uPulse) + color * (aB.x + uGlow) * 1.6 + vec3(0.9, 0.75, 0.5) * rip * 0.25;
         vec4 mv = viewMatrix * wp;
         // pull each disc toward the eye by its radius so it never sinks into the surface behind it
         float rad = uSize * aB.z * sz * 0.5;
         float d0 = length(mv.xyz);
-        mv.xyz *= max(0.02, d0 - rad) / d0;
+        mv.xyz *= max(0.02, d0 - min(rad, 0.014)) / d0; // capped, so wall dots never cover what hangs on the wall
         float dist = -mv.z;
         float f = smoothstep(uFogNear, uFogFar, dist);
         vCol = mix(c, uFogCol, f * 0.65);
-        vA = (1.0 - f * 0.5) * uGlobalFade * smoothstep(0.12, 0.4, dist);
+        vA = (1.0 - f * 0.5) * uGlobalFade * uOpacity * smoothstep(0.06, 0.2, dist);
         gl_Position = projectionMatrix * mv;
         gl_PointSize = clamp(uSize * aB.z * sz * uProj / max(dist, 0.05), 1.0, uMaxPx);
       }`,

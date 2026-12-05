@@ -45,7 +45,11 @@ export class Post {
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-        vec3 tone(vec3 c){ c *= uExposure; return c / (1.0 + 0.22 * max(c - 0.6, 0.0) * c) ; }
+        vec3 tone(vec3 c){ // hue-preserving soft shoulder above 0.6, very bright light goes toward white
+          c *= uExposure; float m = max(c.r, max(c.g, c.b));
+          if (m <= 0.6) return c;
+          float t = 0.6 + 0.4 * (1.0 - exp(-(m - 0.6) / 0.4));
+          return mix(c * (t / m), vec3(t), smoothstep(1.2, 4.0, m) * 0.7); }
         void main(){
           vec3 c = texture2D(tSrc, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloom;
           c = tone(c);
