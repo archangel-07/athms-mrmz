@@ -37,10 +37,14 @@ const STORY_LIGHT = { c1: '#F7C6CF', c2: '#FFCF9A', c3: '#F9C3A8', c4: '#F4B3C4'
 export async function start() {
   const canvas = $('#gl');
   let renderer;
+  // ask a throwaway canvas first, so a phone without WebGL2 goes straight to the text view
+  let ok = false;
+  try { const gl = document.createElement('canvas').getContext('webgl2'); ok = !!gl; gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { ok = false; }
+  if (!ok) { fallback(); return; }
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     if (!renderer.capabilities.isWebGL2) throw new Error('webgl2 needed');
-  } catch (e) { console.warn('WebGL unavailable', e); fallback(); return; }
+  } catch { fallback(); return; }
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fallback(); }, { once: true });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setClearColor('#E9DDF5', 1);
