@@ -9,6 +9,7 @@ import { reveal, resolvePhoto, sparkle } from '../lib/fx.js';
 import { makeLace } from '../lib/lacecanvas.js';
 import { reduced } from '../lib/motion.js';
 import { photo, video, lightbox } from './photos.js';
+import { panelUp } from '../lib/panel.js';
 
 const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const D = (s) => (reduced() ? Math.min(s, 0.35) : s);
@@ -47,8 +48,9 @@ function makeSheet(id, { action = ui.back } = {}) {
   close.style.visibility = 'hidden';
   const strip = makeLace(el, { theme: 'white', layout: 'strip' });
   requestAnimationFrame(() => el.classList.add('is-open'));
+  panelUp(true);
   const done = new Promise((res) => {
-    const finish = () => { removeEventListener('keydown', onKey); removeEventListener('pointerdown', onScene); el.classList.remove('is-open'); setTimeout(() => { strip.stop(); el.remove(); }, 650); res(); };
+    const finish = () => { removeEventListener('keydown', onKey); removeEventListener('pointerdown', onScene); el.classList.remove('is-open'); panelUp(false); setTimeout(() => { strip.stop(); el.remove(); }, 650); res(); };
     const ready = () => close.style.visibility !== 'hidden' && !document.querySelector('.lightbox');
     const onKey = (e) => { trapTab(el, e); if (e.key === 'Escape' && ready()) finish(); };
     // a click on the scene closes it too, once the story has finished
@@ -65,8 +67,10 @@ function makeSheet(id, { action = ui.back } = {}) {
   };
 }
 
-// Photos that always fit the stage: all in a row if they stay big enough,
-// otherwise one at a time with a small pager.
+// Photos that always fit the stage. In the desktop panel they stack at the panel's
+// full width (narrow strips side by side in pairs) and the panel scrolls; on a phone
+// they sit in a row if they stay big enough, otherwise one at a time with a pager.
+const deskPanel = () => matchMedia('(min-width: 900px) and (min-aspect-ratio: 1/1)').matches;
 function gallery(stage, list, { dates = false } = {}) {
   const wrap = document.createElement('div');
   wrap.style.cssText = 'position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px';
@@ -84,6 +88,32 @@ function gallery(stage, list, { dates = false } = {}) {
   const fit = () => {
     const W = stage.clientWidth, H = stage.clientHeight;
     const gap = 12, pad = 14;
+    const stack = deskPanel() && !!stage.closest('.sheet');
+    stage.classList.toggle('is-stack', stack);
+    if (stack) {
+      mode = 'stack'; pager?.remove(); pager = null;
+      row.replaceChildren();
+      const M = 26; // a photo's paper margin and padding, both sides
+      for (let i = 0; i < figs.length; i++) {
+        const line = document.createElement('div'); line.className = 'stack-line';
+        const pair = asp[i] < 0.62 && asp[i + 1] < 0.62;
+        const items = pair ? [i, i + 1] : [i];
+        const sum = items.reduce((a, j) => a + asp[j], 0);
+        let h = (W - M * items.length - gap * (items.length - 1)) / sum;
+        h = Math.min(h, W * 1.35); // a lone strip never runs on forever
+        items.forEach((j) => {
+          const f = figs[j], img = f.querySelector('img');
+          f.style.transform = 'none';
+          img.style.height = `${Math.round(h)}px`; img.style.width = `${Math.round(h * asp[j])}px`;
+          img.style.maxWidth = 'none'; img.style.maxHeight = 'none';
+          line.append(f);
+        });
+        row.append(line);
+        if (pair) i++;
+      }
+      return;
+    }
+    figs.forEach((f) => { f.style.transform = ''; });
     const hRow = Math.min(H - pad, (W - gap * (figs.length - 1) - pad * figs.length) / asp.reduce((a, b) => a + b, 0));
     mode = figs.length === 1 || hRow > Math.min(170, H * 0.7) ? 'row' : 'pager';
     row.replaceChildren();
@@ -129,7 +159,7 @@ function gallery(stage, list, { dates = false } = {}) {
     figs, wrap,
     get mode() { return mode; },
     async reveal(stagger = 0.35) {
-      if (mode === 'row') figs.forEach((f, i) => f.ready.then(() => resolvePhoto(f, i * stagger)));
+      if (mode !== 'pager') figs.forEach((f, i) => f.ready.then(() => resolvePhoto(f, i * stagger)));
       else { await figs[cur].ready; resolvePhoto(figs[cur]); }
     },
     show,
@@ -425,9 +455,10 @@ function makeNote(id) {
   const l = LT[id];
   const el = document.createElement('section');
   el.className = 'note'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', l.title);
+  // a small story: a centered card in a lace frame (no side panel)
   el.innerHTML = `<div class="note__in"><p class="note__line"></p><div class="note__row"><div class="note__media"></div><button type="button" class="btn btn--burgundy">${ui.littleBack}</button></div></div>`;
   document.getElementById('app').append(el);
-  const strip = makeLace(el, { theme: 'white', layout: 'strip' });
+  const strip = makeLace(el, { theme: 'white', layout: 'frame' });
   requestAnimationFrame(() => el.classList.add('is-open'));
   const line = el.querySelector('.note__line');
   const btn = el.querySelector('button');

@@ -5,6 +5,7 @@ import { settings, DEFAULTS } from '../lib/settings.js';
 import { makeLace } from '../lib/lacecanvas.js';
 import { keyName } from './prompts.js';
 import * as audio from '../audio/audio.js';
+import { panelUp } from '../lib/panel.js';
 
 const seg = (k, label, opts) => ({ k, label, type: 'seg', opts });
 const range = (k, label, min, max, step, fmt) => ({ k, label, type: 'range', min, max, step, fmt });
@@ -63,6 +64,7 @@ export function openSettings({ touch = false, canReset = true, onReset, onClose 
   document.getElementById('app').append(el);
   const strip = makeLace(el, { theme: 'white', layout: 'strip' });
   requestAnimationFrame(() => el.classList.add('is-open'));
+  panelUp(true);
   const last = document.activeElement;
   setTimeout(() => el.querySelector('.settings__title').focus({ preventScroll: true }), 80);
 
@@ -124,7 +126,7 @@ export function openSettings({ touch = false, canReset = true, onReset, onClose 
     if (!open) return;
     open = null;
     removeEventListener('keydown', onKey); removeEventListener('pointerdown', onScene);
-    el.classList.remove('is-open');
+    el.classList.remove('is-open'); panelUp(false);
     setTimeout(() => { strip.stop(); el.remove(); }, 500);
     if (last?.isConnected) last.focus?.({ preventScroll: true });
     onClose?.();

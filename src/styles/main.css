@@ -79,7 +79,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------- loader ---------- */
 .loader { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: #17081F; color: var(--paper); transition: opacity 1.2s var(--ease-soft); }
-.loader__credits { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(560px, 88vw); color: rgba(239, 227, 247, .78); line-height: 1.45; }
+.loader__credits { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(560px, 88vw); color: rgba(239, 227, 247, .82); line-height: 1.45; background: rgba(23, 8, 31, .9); padding: 6px 12px; border-radius: 10px; }
 .loader.is-done { opacity: 0; pointer-events: none; }
 .loader__mid { position: relative; display: grid; gap: 22px; justify-items: center; width: min(420px, 86vw); text-align: center; }
 .loader__line { margin: 0; font-family: var(--hand); font-size: 1.45rem; line-height: 1.3; color: #EFE3F7; }
@@ -276,7 +276,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------- lemon note + sparkles ---------- */
 .fx-cv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.lemon-line { position: fixed; z-index: 70; left: 50%; top: 40%; transform: translateX(-50%); width: max-content; max-width: min(86vw, 420px); text-align: center; font-family: var(--hand); font-size: 1.45rem; line-height: 1.3; color: var(--plum); background: rgba(251, 243, 238, .96); padding: 8px 18px 10px; border-radius: 14px; box-shadow: 0 6px 24px rgba(33, 11, 44, .14); pointer-events: none; }
+.lemon-line { position: fixed; z-index: 70; left: 50%; top: 40%; transform: translateX(-50%); width: max-content; max-width: min(86vw, 420px); text-align: center; font-family: var(--hand), "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-size: 1.45rem; line-height: 1.3; color: var(--plum); background: rgba(251, 243, 238, .96); padding: 8px 18px 10px; border-radius: 14px; box-shadow: 0 6px 24px rgba(33, 11, 44, .14); pointer-events: none; }
 .lemon { position: absolute; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
 .lemon svg { width: 15px; height: 15px; opacity: .85; transition: transform var(--hover) var(--ease-out); }
 .lemon:hover svg { transform: scale(1.25) rotate(-12deg); }
@@ -462,3 +462,44 @@ body.show-fps .walk-dbg, .walk-dbg.is-debug { display: block; }
   .settings.is-open { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { .settings { transition: opacity .3s; } }
+
+/* ---------- round 4: panel, hints, small-story card ---------- */
+/* the top-right buttons step aside while the story panel or settings is open (the music pill stays) */
+.hud { transition: opacity .35s var(--ease-soft), transform .45s var(--ease-out), visibility 0s linear 0s; }
+body.panel-up .hud { opacity: 0; transform: translateY(-14px); pointer-events: none; visibility: hidden; transition: opacity .3s var(--ease-soft), transform .4s var(--ease-out), visibility 0s linear .4s; }
+/* titles take focus for screen readers when a panel opens: no outline box around them */
+.sheet__title:focus, .settings__title:focus, [tabindex="-1"]:focus { outline: none; }
+/* more room above the words, scaled with the text size */
+.sheet { padding-top: calc(34px * var(--ui-scale, 1) + var(--safe-t)); }
+.lace-cv--strip { width: 96px; }
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+  .sheet { padding-top: calc(44px * var(--ui-scale, 1) + var(--safe-t)); padding-left: 76px; }
+  .settings { padding-top: calc(44px * var(--ui-scale, 1) + var(--safe-t)); padding-left: 76px; }
+  /* media fills the column at full width, stacked; the panel scrolls */
+  .sheet__stage.is-stack { flex: 0 0 auto !important; display: block; min-height: 0 !important; }
+  .sheet__stage.is-stack > div { height: auto !important; }
+  .sheet__stage.is-stack > div > div { flex-direction: column !important; gap: 14px !important; }
+  .stack-line { display: flex; gap: 12px; justify-content: center; align-items: center; width: 100%; }
+}
+/* small stories: a centered card in a lace frame, no side panel, on every screen */
+.note, .note.note--wide { left: 50%; right: auto; top: 50%; bottom: auto; width: min(90vw, 560px); max-height: min(84vh, 760px); max-height: min(84dvh, 760px); height: auto;
+  transform: translate(-50%, -46%) scale(.96); opacity: 0; border-radius: 18px; padding: calc(34px * var(--ui-scale, 1)) 34px 30px; overflow: visible;
+  background: #fff; box-shadow: 0 22px 60px -30px rgba(33, 11, 44, .7); transition: transform .5s var(--ease-out), opacity .4s var(--ease-soft); }
+.note.is-open { transform: translate(-50%, -50%); opacity: 1; }
+.note .note__in { max-height: calc(min(84dvh, 760px) - 64px); }
+.note .note__row { flex-direction: column; align-items: stretch; gap: 16px; }
+.note .note__row > .btn { align-self: flex-end; }
+.note .note__media { max-height: none; justify-content: center; flex-wrap: wrap; }
+.note .note__media img, .note .note__media video { max-height: min(46vh, 420px); }
+.lace-cv--frame { position: absolute; inset: -28px; width: calc(100% + 56px); height: calc(100% + 56px); pointer-events: none; }
+.note > *:not(.lace-cv) { position: relative; }
+@media (prefers-reduced-motion: reduce) { .note, .note.is-open { transition: opacity .3s !important; } }
+
+/* hints and controls: the settings menu's look (paper, plum, a thin dotted lace edge), bottom left */
+.prompts, .hint { left: max(18px, env(safe-area-inset-left)); right: auto; transform: none; bottom: calc(18px + var(--safe-b)); justify-content: flex-start; text-align: left;
+  background: var(--paper); color: var(--plum); border-radius: 16px; padding: 12px 18px; box-shadow: 0 10px 28px -16px rgba(33, 11, 44, .55); max-width: min(88vw, 520px); }
+.prompts::before, .hint::before { content: ''; position: absolute; inset: 4px; border-radius: 12px; border: 2px dotted rgba(85, 40, 111, .38); pointer-events: none; }
+.prompt kbd { background: #17081F; color: #fff; box-shadow: 0 2px 0 #000; }
+.prompt__verb { color: var(--plum); }
+@media (max-width: 600px) { .prompts, .hint { bottom: calc(160px + var(--safe-b)); left: 14px; } }
+@media (max-height: 500px) and (orientation: landscape) { .prompts, .hint { bottom: calc(10px + var(--safe-b)); left: 160px; } }

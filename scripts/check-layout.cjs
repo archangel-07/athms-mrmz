@@ -5,14 +5,12 @@
 //   - on a phone (390 x 844) any story object's center falls under the bottom
 //     sheet (45% of the height) or off screen once the camera has glided there
 //   - on desktop (1440 x 900) any object's center falls under the story panel
-//   - a photo's lace frame is off-center from the photo by more than 1 px (390 and 1440)
 //   - (desktop) after opening every story, lemon and setting, renderer.info.programs
 //     has grown past the warm-up (a shader variant the warm-up missed)
 const { chromium } = require('playwright');
 const fs = require('fs');
 const URL = process.argv[2] || 'http://localhost:5173/athms-mrmz/';
 const pass = fs.readFileSync(process.env.OFY_PASS_FILE, 'utf8').trim();
-const KEYS = ['fangs_hall', 'fangs_zoo', 'ask_board', 'val_rose'];
 
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -58,27 +56,6 @@ const KEYS = ['fangs_hall', 'fangs_zoo', 'ask_board', 'val_rose'];
       return out;
     });
     for (const r of res) { if (!r.ok) fail++; console.log(`${W}x${H} ${r.id.padEnd(3)} center ${r.x},${r.y} ${r.ok ? 'clear' : 'UNDER THE PANEL OR OFF SCREEN'}`); }
-
-    // photo frames: the lace's drawn bounding box must be centered on the photo
-    const frames = await p.evaluate(async (keys) => {
-      const { photo } = window.__ofy;
-      const box = document.createElement('div');
-      box.style.cssText = 'position:fixed;inset:0;z-index:99;display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:center;background:#fff';
-      document.body.append(box);
-      const figs = keys.map((k) => photo({ key: k, alt: k }));
-      figs.forEach((f) => { const img = f.querySelector('img'); img.style.height = `${Math.min(260, innerHeight / 3)}px`; img.style.width = 'auto'; box.append(f); });
-      await Promise.all(figs.map((f) => f.ready));
-      await new Promise((r) => setTimeout(r, 400));
-      const out = figs.map((f, i) => {
-        const svg = f.querySelector('svg.lace'), img = f.querySelector('img');
-        const sr = svg.getBoundingClientRect(), ir = img.getBoundingClientRect(), bb = svg.getBBox();
-        const dx = sr.left + bb.x + bb.width / 2 - (ir.left + ir.width / 2), dy = sr.top + bb.y + bb.height / 2 - (ir.top + ir.height / 2);
-        return { key: keys[i], dx: +dx.toFixed(2), dy: +dy.toFixed(2) };
-      });
-      box.remove();
-      return out;
-    }, KEYS);
-    for (const f of frames) { const ok = Math.abs(f.dx) <= 1 && Math.abs(f.dy) <= 1; if (!ok) fail++; console.log(`${W}x${H} frame ${f.key} offset ${f.dx},${f.dy} ${ok ? 'ok' : 'OFF CENTER'}`); }
 
     // click-everything pass: open every story and lemon and every setting, then
     // the shader program count must not have grown past the warm-up

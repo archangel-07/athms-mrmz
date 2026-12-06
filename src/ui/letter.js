@@ -2,7 +2,7 @@
 import gsap from 'gsap';
 import { ui } from '../content/copy.js';
 import { letterLines } from './textview.js';
-import { lace } from '../lib/lace.js';
+import { makeLace } from '../lib/lacecanvas.js';
 import { reduced } from '../lib/motion.js';
 import * as audio from '../audio/audio.js';
 
@@ -17,7 +17,7 @@ export function openLetter() {
     const page = wrap.querySelector('.letter__page');
     const box = wrap.querySelector('.letter__lines');
     const yes = wrap.querySelector('.letter__yes');
-    lace(page, { night: true, dur: 1600 });
+    const pageLace = makeLace(page, { theme: 'dark', layout: 'page', draw: true, dur: 1800 });
     const lines = letterLines();
     const ps = lines.map((l) => {
       const p = document.createElement('p'); p.textContent = l;
