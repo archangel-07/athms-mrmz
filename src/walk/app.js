@@ -203,7 +203,7 @@ class Walk {
     this.begun = true;
     this.gearBtn.hidden = false;
     try { this.react = makeReactor(Howler.ctx, Howler.masterGain); } catch (e) { console.warn('no analyser', e); }
-    this.boothPhotos();
+    this.boothPhotos(); this.preloadStories();
     if (!state.get().seenPrologue) this.startPrologue();
     else { this.u.uGlobalFade.value = 0; this.enterWalk(); gsap.to(this.u.uGlobalFade, { value: 1, duration: 1.2, ease: 'sine.inOut' }); }
   }
@@ -488,29 +488,78 @@ class Walk {
     delete this.objs.fangs.userData.restoreChip;
   }
 
-  // The eight real photobooth strips, in true color on their paper quads.
-  // the photobooth strips on the cork board: built before the warm-up with a blank
-  // texture (so their shader is compiled with the rest), filled in after the passcode
+  // The eight real photobooth strips as dense dots on the cork board: readable faces from
+  // a few steps away. Each strip is one point cloud on a jittered grid (2.2 mm on desktop),
+  // built before the warm-up in paper white so its shader and buffers are ready; after the
+  // passcode the decrypted strips are sampled on an offscreen canvas and only the colors
+  // are re-sent. Nothing of the photos is ever stored in plain form: this happens in memory.
   boothQuads() {
-    const blank = new THREE.DataTexture(new Uint8Array([219, 219, 219, 255]), 1, 1);
-    blank.colorSpace = THREE.NoColorSpace; blank.needsUpdate = true;
+    const sp = this.phone ? 0.003 : 0.0022;
+    const mat = this.boothMat = new THREE.ShaderMaterial({
+      uniforms: { uProj: this.u.uProj, uMinPx: this.u.uMinPx, uSize: { value: sp * 1.3 }, uMix: { value: 0 }, uFade: this.u.uGlobalFade, uFogCol: this.u.uFogCol },
+      vertexShader: `attribute vec3 aPhoto; uniform float uProj, uMinPx, uSize, uMix; varying vec3 vC;
+        void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float d0 = length(mv.xyz); mv.xyz *= max(0.02, d0 - 0.018) / d0; // in front of the cork's own dots, which lift up to 14 mm
+          gl_Position = projectionMatrix * mv;
+          vC = mix(vec3(0.97, 0.965, 0.95), aPhoto, uMix); gl_PointSize = max(uMinPx, uSize * uProj / -mv.z); }`,
+      fragmentShader: `uniform float uFade; uniform vec3 uFogCol; varying vec3 vC;
+        void main(){ if (length(gl_PointCoord - 0.5) > 0.5) discard; gl_FragColor = vec4(mix(uFogCol, vC, uFade), 1.0); }`,
+    });
     this.booth = this.objs.cork.userData.strips.map((s) => {
       const { key, w, h } = s.userData;
-      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.86, 0.86, 0.86), map: blank, transparent: true, opacity: 0 });
-      const q = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.004, h - 0.004), m);
-      q.position.set(0, -h / 2 - 0.006, 0.0016);
-      s.add(q);
-      return { key, m };
+      const cols = Math.round(w / sp), rows = Math.round(h / sp), n = cols * rows;
+      const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3).fill(1);
+      let i = 0;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++, i++) {
+        const jx = (Math.random() - 0.5) * 0.5, jy = (Math.random() - 0.5) * 0.5; // a jittered grid: no stripes
+        const u = (c + 0.5 + jx) / cols, v = (r + 0.5 + jy) / rows;
+        pos[i * 3] = (u - 0.5) * w; pos[i * 3 + 1] = -0.006 - v * h; pos[i * 3 + 2] = 0.002;
+        uv[i * 2] = u; uv[i * 2 + 1] = v;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('aPhoto', new THREE.BufferAttribute(col, 3));
+      g.computeBoundingSphere();
+      const pts = new THREE.Points(g, mat); pts.frustumCulled = false; s.add(pts);
+      return { key, pts, uv, cols, rows };
     });
   }
 
-  boothPhotos() {
-    for (const { key, m } of this.booth || []) {
-      media.url(key).then((url) => new THREE.TextureLoader().loadAsync(url)).then((tex) => {
-        tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 4;
-        m.map = tex; this.r.initTexture(tex); gsap.to(m, { opacity: 1, duration: 0.8 });
-      }).catch(() => {});
+  // after the passcode: decrypt each strip, sample it, fill in the colors (one strip per idle moment)
+  async boothPhotos() {
+    for (const b of this.booth || []) {
+      try {
+        const url = await media.url(b.key);
+        const bmp = await createImageBitmap(await (await fetch(url)).blob());
+        const cv = document.createElement('canvas'); cv.width = b.cols; cv.height = b.rows;
+        const c2 = cv.getContext('2d', { willReadFrequently: true }); c2.imageSmoothingQuality = 'high';
+        c2.drawImage(bmp, 0, 0, b.cols, b.rows); bmp.close?.();
+        const px = c2.getImageData(0, 0, b.cols, b.rows).data, a = b.pts.geometry.attributes.aPhoto, n = a.count;
+        for (let i = 0; i < n; i++) {
+          const x = Math.min(b.cols - 1, Math.floor(b.uv[i * 2] * b.cols)), y = Math.min(b.rows - 1, Math.floor(b.uv[i * 2 + 1] * b.rows)), o = (y * b.cols + x) * 4;
+          a.array[i * 3] = px[o] / 255; a.array[i * 3 + 1] = px[o + 1] / 255; a.array[i * 3 + 2] = px[o + 2] / 255;
+        }
+        a.needsUpdate = true;
+        await new Promise((r) => (window.requestIdleCallback || setTimeout)(r, { timeout: 300 }));
+      } catch { /* that strip stays paper white */ }
     }
+    gsap.to(this.boothMat.uniforms.uMix, { value: 1, duration: 1.2, ease: 'sine.inOut' });
+  }
+
+  // after the passcode, quietly decrypt every story's photos and clips (one at a time, when
+  // the page is idle), so opening a story never waits on a download or a decrypt
+  preloadStories() {
+    const keys = [];
+    for (const c of Object.values(CH)) for (const ph of c.photos || []) keys.push([ph.key, 'card']);
+    for (const l of Object.values(LT)) {
+      for (const v of l.videos || []) keys.push([v.key, 'full']);
+      for (const ph of l.photos || []) keys.push([ph.key, 'card']);
+      if (l.photo?.key) keys.push([l.photo.key, 'card']);
+      if (l.tray?.key) keys.push([l.tray.key, 'card']);
+    }
+    const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 1500 }) : setTimeout(f, 200));
+    const next = () => { const k = keys.shift(); if (!k) return; media.url(k[0], k[1]).catch(() => {}).finally(() => idle(next)); };
+    idle(next);
   }
 
   settingsPanel() {

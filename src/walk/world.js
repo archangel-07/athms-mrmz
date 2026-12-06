@@ -144,7 +144,7 @@ export function buildApartment(root, colliders) {
   add('coffee', P.coffeeTable(), 1.85, 0, 5.45, HALF); fp(1.55, 4.98, 2.15, 5.92);
   add('floorLamp', P.floorLamp(), 0.42, 0, 6.95); fp(0.27, 6.8, 0.57, 7.1);
   add('plant', P.plant(), 9.15, 0, 5.2); fp(8.95, 5.0, 9.35, 5.4);
-  const desk = add('gaming', P.gamingDesk(), 8.25, 0, 7.6, Math.PI); fp(7.18, 7.27, 9.32, 7.93); fp(7.72, 6.72, 8.28, 7.28);
+  const desk = add('gaming', P.gamingDesk(), 8.25, 0, 7.6, Math.PI); fp(7.18, 7.27, 9.32, 7.93); fp(7.72, 6.72, 8.28, 7.28); fp(8.38, 6.66, 8.98, 7.26); // desk, two chairs
   add('shelf', P.shelf(), 6.7, 0, 7.76, Math.PI); fp(6.38, 7.57, 7.02, 7.95);
   add('tulips', P.tulips(), 6.62, 1.05, 7.74, 0.3);
   add('shoeRack', P.shoeRack(), 2.65, 0, 7.78, Math.PI); fp(2.23, 7.6, 3.07, 7.95);
@@ -186,7 +186,7 @@ export function buildApartment(root, colliders) {
     a: { obj: 'bink', label: 'The Bink bottle on the counter', tip: 'the bottle', view: { pos: [8.48, 1.25, 1.08], look: [8.6, 0.99, 0.46], r: 0.45 } },
     b: { obj: 'tulips', label: 'The Lego tulips on the shelf', tip: 'the tulips', view: { pos: [6.9, 1.58, 6.95], look: [6.65, 1.36, 7.74], r: 0.5 } },
     c: { obj: 'gaming', label: 'The gaming desk', tip: 'the desk', view: { pos: [8.05, 1.55, 6.25], look: [8.1, 0.98, 7.6], r: 1.0 } },
-    d: { obj: 'cork', label: 'The photobooth board on the wall', tip: 'the photobooth strips', view: { pos: [1.78, 1.52, 2.6], look: [1.75, 1.45, 3.7], r: 0.85 } },
+    d: { obj: 'cork', label: 'The photobooth strips on the cork board', tip: 'the photobooth strips', view: { pos: [1.78, 1.52, 2.6], look: [1.75, 1.45, 3.7], r: 0.85 } },
   };
   return { objs, spots, lemons: lemonObjs };
 }

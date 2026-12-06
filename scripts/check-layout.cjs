@@ -6,6 +6,7 @@
 //     sheet (45% of the height) or off screen once the camera has glided there
 //   - on desktop (1440 x 900) any object's center falls under the story panel
 //   - (desktop) after opening every story, lemon and setting, renderer.info.programs
+//     (also logs the longest frame in the 3 s after each object's first click)
 //     has grown past the warm-up (a shader variant the warm-up missed)
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -20,7 +21,7 @@ const pass = fs.readFileSync(process.env.OFY_PASS_FILE, 'utf8').trim();
     await ctx.addInitScript(() => { try { sessionStorage.setItem('ofy.progress', JSON.stringify({ seenPrologue: true })); } catch {} });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => { console.log('page error:', e.message); fail++; });
-    await p.goto(URL + '?q=fixed');
+    await p.goto(URL + '?q=fixed' + (process.env.EXTRA || ''));
     await p.waitForFunction(() => !document.querySelector('.loader') || document.querySelector('.loader').classList.contains('is-done'), null, { timeout: 300000 });
     await p.fill('#pass', pass); await p.click('#gate-go');
     await p.waitForFunction(() => window.__walk && window.__walk.mode === 'walk', null, { timeout: 240000 });
@@ -63,7 +64,18 @@ const pass = fs.readFileSync(process.env.OFY_PASS_FILE, 'utf8').trim();
       const p0 = await p.evaluate(() => window.__walk.r.info.programs.length);
       const ids = await p.evaluate(() => Object.keys(window.__walk.spots).filter((i) => i !== 'c7').concat('c7'));
       for (const id of ids) {
-        await p.evaluate((id) => { const a = window.__walk; a.mode = 'walk'; a.openSpot(id); }, id);
+        // the first click on each object: the longest frame in the 3 s after it
+        await p.evaluate((id) => {
+          const a = window.__walk; a.mode = 'walk';
+          window.__ft = []; window.__lt = 0; window.__go = 0; let last = performance.now(); const t0 = last;
+          // the longest main-thread task (a hitch on any GPU), and when the object first moves
+          const po = new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.startTime >= t0 - 5) window.__lt = Math.max(window.__lt, e.duration); });
+          try { po.observe({ type: 'longtask' }); } catch {}
+          const obj = a.objs[a.spots[id].obj], snap = () => { let s = 0; obj.traverse((o) => { s += o.rotation.x + o.rotation.y * 3 + o.rotation.z * 7 + o.position.y * 11; }); return s; }, s0 = snap();
+          const rec = (t) => { window.__ft.push(t - last); last = t; if (!window.__go && Math.abs(snap() - s0) > 1e-4) window.__go = t - t0; if (t - t0 < 3000) requestAnimationFrame(rec); else po.disconnect(); };
+          requestAnimationFrame(rec);
+          a.openSpot(id);
+        }, id);
         const closed = await p.waitForFunction(() => {
           const act = document.querySelector('.spot--action'); if (act) { act.click(); return false; } // "pick them up" and friends
           const c = document.querySelector('.sheet__close'); if (c && c.style.visibility !== 'hidden' && c.isConnected) { c.click(); return true; }
@@ -71,7 +83,8 @@ const pass = fs.readFileSync(process.env.OFY_PASS_FILE, 'utf8').trim();
           return window.__walk.mode === 'walk';
         }, null, { timeout: 90000, polling: 500 }).then(() => true).catch(() => false);
         await p.waitForFunction(() => window.__walk.mode === 'walk', null, { timeout: 30000 }).catch(() => {});
-        console.log(`pass ${id.padEnd(3)} ${closed ? 'opened and closed' : 'TIMED OUT'}  programs ${await p.evaluate(() => window.__walk.r.info.programs.length)}`);
+        const ft = await p.evaluate(() => `${Math.round(Math.max(...window.__ft))} ms, longest task ${Math.round(window.__lt)} ms, moves after ${window.__go ? Math.round(window.__go) + ' ms' : '-'}`);
+        console.log(`pass ${id.padEnd(3)} ${closed ? 'opened and closed' : 'TIMED OUT'}  programs ${await p.evaluate(() => window.__walk.r.info.programs.length)}  first click: max frame ${ft}`);
         if (!closed) fail++;
       }
       await p.evaluate(async () => {

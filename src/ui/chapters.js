@@ -387,7 +387,7 @@ const SCRIPTS = {
     const road = makeRoad(); s.extra.append(road.el);
     const g = gallery(s.stage, CH.c6.photos, { dates: true });
     s.text();
-    await g.ready().catch(() => {});
+    const gr = g.ready().catch(() => {}); // the hands start right away; photos join when they are decoded
     road.out(D(3.2));
     for (let i = 0; i < 3; i++) {
       audio.play('tick', { volume: 0.55 });
@@ -395,7 +395,7 @@ const SCRIPTS = {
       gsap.to(hour.rotation, { z: hour.rotation.z - Math.PI * 2 * 0.25, duration: D(1.1), ease: 'power1.inOut' });
       await wait(D(1.15));
       burstAt(ctx, ctx.objs.clock, [0, 0, 0.05], 0.5);
-      if (g.mode === 'pager') g.show(i); else if (i === 0) g.reveal(0.5);
+      gr.then(() => { if (g.mode === 'pager') g.show(i); else if (i === 0) g.reveal(0.5); });
       await wait(D(i === 2 ? 0.6 : 1.4));
     }
     audio.play('pad', { delay: 0.2 });

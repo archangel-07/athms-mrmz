@@ -195,14 +195,15 @@ export function corkBoard() {
   const g = grp();
   put(g, rb(1.2, 0.8, 0.025, 0.006), { color: C.oak, tex: 'wood', density: 3 }, 0, 0, 0);
   put(g, rb(1.13, 0.73, 0.015, 0.003), { color: C.cork, tex: 'cork', density: 3, edges: false }, 0, 0, 0.012);
-  const strips = [], H = 0.17, gap = 0.035;
+  // the eight real strips, big enough to read from a few steps away; their photos are
+  // dots too (app.js builds them from the decrypted strips after the passcode)
+  const strips = [], H = 0.3, gap = 0.02;
   const total = BOOTH_STRIPS.reduce((a, [, r]) => a + r * H, 0) + gap * (BOOTH_STRIPS.length - 1);
   let x = -total / 2;
   BOOTH_STRIPS.forEach(([key, r], i) => {
     const w = r * H;
-    const s = grp(g, x + w / 2, 0.2 + (i % 2 ? -0.04 : 0.02) + (i === 7 ? 0.03 : 0), 0.024);
-    put(s, rb(w, H, 0.002, 0.001), { color: '#F8F6F2', density: 10, edges: false }, 0, -H / 2 - 0.006, 0);
-    put(s, sph(0.006, 8, 6), { color: C.burgundy, density: 30, edges: false }, 0, 0, 0.004);
+    const s = grp(g, x + w / 2, 0.27 + (i % 2 ? -0.025 : 0.01), 0.024);
+    put(s, sph(0.006, 8, 6), { color: C.burgundy, density: 30, edges: false }, 0, 0, 0.006);
     s.rotation.z = ((i * 37) % 7 - 3) * 0.018;
     s.userData = { key, w, h: H };
     strips.push(s);
@@ -346,7 +347,7 @@ export function clock() {
 }
 
 // Gaming desk 2.1 x 0.6 x 0.75 (walnut top on black legs): monitor, laptop on a
-// cooling stand, RGB keyboard, mouse on a pad, a mug, and a chair.
+// cooling stand, RGB keyboard, mouse on a pad, a mug, and two chairs.
 export function gamingDesk() {
   const g = grp();
   const top = 0.75, blk = { color: C.charcoal, density: 4 };
@@ -379,13 +380,15 @@ export function gamingDesk() {
   // mug
   put(g, cyl(0.04, 0.038, 0.095, 24), { color: C.lavender, density: 12 }, -0.25, top + 0.048, 0.15);
   put(g, torus(0.026, 0.006, 8, 16, Math.PI), { color: C.lavender, density: 14 }, -0.205, top + 0.05, 0.15, 0, 0, -Math.PI / 2);
-  // chair
-  const ch = grp(g, 0.25, 0, 0.62);
-  put(ch, rb(0.5, 0.08, 0.48, 0.03, 3), { color: '#2F2B33', tex: 'weave', density: 3 }, 0, 0.47, 0);
-  put(ch, rb(0.48, 0.62, 0.08, 0.04, 3), { color: '#2F2B33', tex: 'weave', density: 3 }, 0, 0.84, 0.23, -0.1);
-  put(ch, rb(0.24, 0.08, 0.06, 0.03), { color: '#5B2A4A', density: 4 }, 0, 1.1, 0.21, -0.1);
-  put(ch, cyl(0.022, 0.022, 0.36, 12), blk, 0, 0.27, 0);
-  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; put(ch, rb(0.3, 0.025, 0.04, 0.01), blk, Math.cos(a) * 0.15, 0.06, Math.sin(a) * 0.15, 0, -a); }
+  // two chairs, side by side, the second turned a little toward the first
+  for (const [cx, cz, ry] of [[0.25, 0.62, 0], [-0.42, 0.66, 0.22]]) {
+    const ch = grp(g, cx, 0, cz); ch.rotation.y = ry;
+    put(ch, rb(0.5, 0.08, 0.48, 0.03, 3), { color: '#2F2B33', tex: 'weave', density: 3 }, 0, 0.47, 0);
+    put(ch, rb(0.48, 0.62, 0.08, 0.04, 3), { color: '#2F2B33', tex: 'weave', density: 3 }, 0, 0.84, 0.23, -0.1);
+    put(ch, rb(0.24, 0.08, 0.06, 0.03), { color: '#5B2A4A', density: 4 }, 0, 1.1, 0.21, -0.1);
+    put(ch, cyl(0.022, 0.022, 0.36, 12), blk, 0, 0.27, 0);
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; put(ch, rb(0.3, 0.025, 0.04, 0.01), blk, Math.cos(a) * 0.15, 0.06, Math.sin(a) * 0.15, 0, -a); }
+  }
   const lemonSpot = new THREE.Vector3(-0.03, top, 0.14); // beside the keyboard
   g.userData = { screen, lapScreen, keys, topY: top, lemonSpot };
   return g;

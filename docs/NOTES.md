@@ -97,3 +97,11 @@ Every driver is smoothed with the step clamped at 1/30 s (motion, density, dot s
 camera turn rates and the camera's right axis, music on). Prologue: the head turns
 about the neck; she steps off his chest before turning; a frame-by-frame check keeps
 the heads at least 1 cm clear (5% margin on their radii).
+
+### Round 4: cork board, chairs, clicks
+- The eight strips on the cork board are point clouds (2.2 mm jittered grid on desktop, 3 mm on phones), built before the warm-up in paper white. After the passcode each decrypted strip is drawn to a small offscreen canvas in memory and only the colors are sent to the GPU, then they fade in. No baked or plain version of a photo is ever written to the repo or the build.
+- The strip dots sit 18 mm toward the eye, past the 14 mm lift of the cork's own dots, so the cork never covers a face.
+- After the passcode, every story's photos and clips are decrypted one at a time at idle, so opening a story never waits on a download.
+- The clock no longer waits for its photos: the hands start right away and the photos join when decoded.
+- A second gaming chair sits at the desk, with its own collider.
+- First-click pass (`EXTRA='&pts=40000' node scripts/check-layout.cjs`) logs max frame, longest task and time to first movement per object. Headless Chromium renders with SwiftShader at about 165 ms a frame, so it can show added stalls but cannot measure 50 ms hitches; check those on a real device.
