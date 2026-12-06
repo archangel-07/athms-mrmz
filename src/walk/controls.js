@@ -15,6 +15,9 @@ export class Walker {
     this.vel = new THREE.Vector3(); this.smVel = new THREE.Vector3(); this.yawVel = 0; this.lastYaw = yaw; this.pitchVel = 0; this.lastPitch = -0.04;
     this.moved = false; this.onFirstMove = null; this.onTap = null; this.onStep = null; this.speed = 0; this.foot = 0;
     this.locked = false; this.lockRefused = false; this.touchUI = false;
+    // settings: look sensitivity, drag direction, walk speed, the key that toggles the mouse lock
+    this.sens = 1; this.invert = false; this.speedK = 1; this.lockKey = 'AltLeft';
+    this.byUs = false; this.onEscUnlock = null; this.onLock = null; this.dragging = false;
     this.joyEl = document.createElement('div'); this.joyEl.className = 'joy'; this.joyEl.innerHTML = '<span class="joy__knob"></span>'; this.joyEl.hidden = true;
     document.getElementById('app').append(this.joyEl);
     this.bind();
@@ -27,13 +30,32 @@ export class Walker {
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); }
     });
-    addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    // the lock key (Left Alt by default) toggles the mouse lock: leaving is ours to do,
+    // so there is no cooldown; the browser menu never gets the Alt
+    addEventListener('keydown', (e) => {
+      if (e.code !== this.lockKey) return;
+      e.preventDefault();
+      if (e.repeat || !this.enabled || this.touchUI) return;
+      this.toggleLock();
+    });
+    addEventListener('keyup', (e) => { if (e.code === this.lockKey) e.preventDefault(); this.keys.delete(e.key.toLowerCase()); });
     addEventListener('blur', () => this.keys.clear());
-    document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === d; });
-    document.addEventListener('pointerlockerror', () => { this.lockRefused = true; });
+    document.addEventListener('pointerlockchange', () => {
+      const was = this.locked;
+      this.locked = document.pointerLockElement === d;
+      if (this.locked) { this.lockRefused = false; this.onLock?.(true); }
+      else if (was) { this.onLock?.(false); if (!this.byUs) this.onEscUnlock?.(); }
+      this.byUs = false;
+    });
+    // a refused lock (right after Esc the browser says no): one quiet retry a little later
+    document.addEventListener('pointerlockerror', () => {
+      if (this.retried) { this.lockRefused = true; return; }
+      this.retried = true;
+      setTimeout(() => { if (this.enabled && !this.locked) this.lock(); }, 1300);
+    });
     d.addEventListener('mousemove', (e) => {
       if (!this.locked || !this.enabled) return;
-      this.turn(-e.movementX * 0.0022, -e.movementY * 0.0022);
+      this.turn(-e.movementX * 0.0022 * this.sens, -e.movementY * 0.0022 * this.sens);
     });
     d.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;
@@ -56,20 +78,21 @@ export class Walker {
         const dx = e.clientX - this.look.x, dy = e.clientY - this.look.y;
         this.look.x = e.clientX; this.look.y = e.clientY;
         if (Math.hypot(e.clientX - this.look.sx, e.clientY - this.look.sy) > 8) this.look.moved = true;
-        if (this.look.moved && !(this.locked)) { const k = e.pointerType === 'mouse' ? 0.004 : 0.006; this.turn(dx * k, dy * k); }
+        // dragging turns the view toward the drag (right turns right, up looks up); a setting flips it
+        if (this.look.moved && !(this.locked)) { const k = (e.pointerType === 'mouse' ? 0.004 : 0.006) * this.sens * (this.invert ? -1 : 1); this.turn(-dx * k, -dy * k); this.dragging = true; }
       }
     });
     const up = (e) => {
       if (this.joy && e.pointerId === this.joy.id) { this.joy = null; this.joyEl.hidden = true; }
       else if (this.look && e.pointerId === this.look.id) {
         const tap = !this.look.moved && performance.now() - this.look.t < 500;
-        this.look = null;
+        this.look = null; this.dragging = false;
         if (tap) {
           if (this.locked) this.onTap?.(innerWidth / 2, innerHeight / 2, e);
           else {
             this.onTap?.(e.clientX, e.clientY, e);
             // desktop: a click also captures the mouse for looking around
-            if (e.pointerType === 'mouse' && !this.lockRefused && this.enabled && d.requestPointerLock) { try { const p = d.requestPointerLock(); p?.catch?.(() => { this.lockRefused = true; }); } catch { this.lockRefused = true; } }
+            if (e.pointerType === 'mouse' && this.enabled) { this.retried = false; this.lock(); }
           }
         }
       }
@@ -78,9 +101,16 @@ export class Walker {
     d.addEventListener('pointercancel', up);
   }
 
+  lock() {
+    const d = this.dom; if (!d.requestPointerLock || this.locked) return;
+    try { const p = d.requestPointerLock(); p?.catch?.(() => {}); } catch { /* refused */ }
+  }
+  unlock() { if (document.pointerLockElement) { this.byUs = true; document.exitPointerLock(); } }
+  toggleLock() { if (this.locked) this.unlock(); else { this.retried = false; this.lock(); } }
+
   setKnob(dx, dy) { this.joyEl.firstChild.style.transform = `translate(${dx}px, ${dy}px)`; }
   turn(dyaw, dpitch) { this.yaw += dyaw; this.pitch = THREE.MathUtils.clamp(this.pitch + dpitch, -1.1, 1.1); }
-  release() { if (document.pointerLockElement) document.exitPointerLock(); this.keys.clear(); this.joy = null; this.joyEl.hidden = true; this.look = null; }
+  release() { this.unlock(); this.keys.clear(); this.joy = null; this.joyEl.hidden = true; this.look = null; }
 
   input() {
     let f = 0, s = 0;
@@ -137,7 +167,8 @@ export class Walker {
     if (this.enabled && !document.body.classList.contains('is-modal')) {
       const [f, s] = this.input();
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-      const want = new THREE.Vector2((fx * f + rx * s) * SPEED, (fz * f + rz * s) * SPEED);
+      const sp = SPEED * this.speedK;
+      const want = new THREE.Vector2((fx * f + rx * s) * sp, (fz * f + rz * s) * sp);
       const p = this.pos.clone().addScaledVector(want, dt);
       this.collide(p);
       this.pos.copy(p);

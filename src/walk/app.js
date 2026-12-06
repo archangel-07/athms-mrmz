@@ -24,6 +24,7 @@ import { openLetter } from '../ui/letter.js';
 import * as media from '../lib/media.js';
 import { settings } from '../lib/settings.js';
 import { player } from '../audio/player.js';
+import { makePrompts, keyName } from '../ui/prompts.js';
 
 THREE.ColorManagement.enabled = false;
 const $ = (s) => document.querySelector(s);
@@ -141,8 +142,16 @@ class Walk {
     this.walker = new Walker(this.cam, this.r.domElement, colliders, START); this.walker.touchUI = this.touch;
     this.walker.enabled = false;
     this.walker.reduced = reduced();
+    this.applySettings();
+    settings.on(() => this.applySettings());
     this.walker.onTap = (x, y) => this.tap(x, y);
-    this.walker.onFirstMove = () => this.hintEl?.classList.add('is-gone');
+    this.walker.onFirstMove = () => { this.hintEl?.classList.add('is-gone'); this.prompts?.used(this.touch ? 'twalk' : 'walk'); };
+    this.walker.onLock = (on) => { if (on) { this.escaped = false; this.prompts?.used('look'); this.hint(null); } };
+    this.walker.onEscUnlock = () => {
+      if (this.mode !== 'walk') return;
+      this.escaped = true;
+      this.hint(`Press ${keyName(this.walker.lockKey)} to look around`, 4200);
+    };
     // footsteps: wood everywhere, tile in the bathroom; feet alternate left and right
     this.walker.onStep = (foot, pace) => {
       const p = this.walker.pos, tile = roomOf(p.x, p.y) === 'bath';
@@ -266,6 +275,7 @@ class Walk {
 
   startPrologue({ fromReset = false } = {}) {
     this.mode = 'prologue';
+    this.prompts?.set([]); this.reticle?.classList.remove('is-on');
     document.body.classList.add('is-night');
     this.medals.hidden = true; this.spotNav.hidden = true; this.roomsBtn.hidden = true;
     $('#readtext').hidden = false;
@@ -379,6 +389,57 @@ class Walk {
     });
   }
 
+  fullscreen() {
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const tip = () => this.hint('Add to Home Screen for full screen', 5200);
+    if (document.fullscreenElement) { document.exitFullscreen?.().catch(() => {}); return; }
+    const de = document.documentElement;
+    if (ios || !de.requestFullscreen) { tip(); return; }
+    de.requestFullscreen({ navigationUI: 'hide' }).then(() => { if (!this.touch && this.mode === 'walk') this.walker.lock(); }).catch(tip);
+  }
+
+  // what the bottom prompts say, from what she is doing right now
+  updatePrompts() {
+    const w = this.walker, P = this.prompts, mode = this.mode;
+    if (document.querySelector('.rooms-menu:not([hidden]), .settings.is-open')) { P.set(this.touch ? [] : [{ id: 'back', keys: ['Esc'], verb: 'Back', always: true }]); return; }
+    if (mode === 'chapter') {
+      const c = document.querySelector('.sheet__close');
+      P.set(!this.touch && c && c.style.visibility !== 'hidden' ? [{ id: 'close', keys: ['Esc'], verb: 'Close' }] : []);
+      return;
+    }
+    if (mode !== 'walk') { P.set([]); return; }
+    const near = this.target, verb = near?.kind === 'lemon' ? 'Look closer' : 'Open';
+    const items = [];
+    if (this.touch) {
+      items.push({ id: 'twalk', keys: ['Stick'], verb: 'Walk' }, { id: 'tlook', keys: ['Drag'], verb: 'Look' });
+      if (near) items.push({ id: 'topen', keys: ['Tap'], verb });
+    } else {
+      const lk = keyName(w.lockKey);
+      if (this.escaped && !w.locked) items.push({ id: 'relock', keys: [lk], verb: 'Look around', always: true });
+      else if (!w.locked) items.push({ id: 'look', keys: ['Click'], verb: 'Look around' });
+      items.push({ id: 'walk', keys: ['W', 'A', 'S', 'D'], verb: 'Walk' });
+      if (w.locked) items.push({ id: 'free', keys: [lk], verb: 'Free the cursor' });
+      if (near) items.push({ id: 'open', keys: ['E'], verb });
+    }
+    P.set(items);
+  }
+
+  // settings that apply live (none of them recompiles a shader)
+  applySettings() {
+    const S = settings.all(), w = this.walker;
+    w.sens = S.lookSens; w.invert = S.lookInvert; w.speedK = S.walkSpeed; w.lockKey = S.lockKey;
+    this.u.uDotScale.value = S.dotSize; if (this.hu) this.hu.uDotScale.value = S.dotSize;
+    this.userDensity = S.density;
+    const auto = matchMedia('(pointer: fine) and (min-width: 900px)').matches ? 1.25 : 1;
+    document.documentElement.style.setProperty('--ui-scale', S.uiScale === 'auto' ? auto : S.uiScale / 100);
+    const cl = params.has('classic') ? params.get('classic') === '1' : S.classic, vm = params.get('void') || S.void;
+    if (cl !== this.classic || vm !== this.voidMode) {
+      this.classic = cl; this.voidMode = vm; this.applyLook();
+      if (cl) this.u.uReveal.value.set(1, 1, 1, 1);
+    }
+    document.body.classList.toggle('show-fps', !!S.fps);
+  }
+
   // ---------------------------------------------------------------- ui
   ui() {
     const app = $('#app');
@@ -386,8 +447,20 @@ class Walk {
     this.hintEl.textContent = this.touch ? 'Drag to look, stick to move.' : 'Click to look around, WASD or arrows to walk.';
     this.label = document.createElement('button'); this.label.type = 'button'; this.label.className = 'walk-label'; this.label.hidden = true; this.label.tabIndex = -1;
     this.label.addEventListener('click', (e) => { e.stopPropagation(); this.activate(this.target); });
+    this.hintEl.hidden = true; // the prompts along the bottom do this job now
     app.append(this.hintEl, this.label);
-    if (params.has('debug')) { this.dbgText = document.createElement('div'); this.dbgText.className = 'walk-dbg'; app.append(this.dbgText); }
+    this.prompts = makePrompts(app);
+    // the reticle: a small triangle in the middle while the mouse is locked or a finger is looking around
+    this.reticle = document.createElement('div'); this.reticle.className = 'reticle'; this.reticle.setAttribute('aria-hidden', 'true');
+    this.reticle.innerHTML = '<svg viewBox="0 0 20 18" width="16" height="14"><path d="M10 2 L18 16 L2 16 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+    app.append(this.reticle);
+    // full screen: real full screen where the browser allows it, a tip where it does not (iPhone)
+    const fs = document.createElement('button'); fs.type = 'button'; fs.className = 'hud__btn'; fs.id = 'fullscreen'; fs.hidden = true;
+    fs.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="hud__label">Full screen</span>';
+    fs.setAttribute('aria-label', 'Full screen');
+    fs.addEventListener('click', () => this.fullscreen());
+    $('#hud').prepend(fs); this.fsBtn = fs;
+    this.dbgText = document.createElement('div'); this.dbgText.className = `walk-dbg${params.has('debug') ? ' is-debug' : ''}`; this.dbgText.setAttribute('aria-hidden', 'true'); app.append(this.dbgText);
 
     // a hint line for the mirror and friends
     const hint = document.createElement('p'); hint.className = 'hint is-hidden'; hint.setAttribute('aria-live', 'polite');
@@ -517,7 +590,7 @@ class Walk {
     audio.play('handle', { volume: 0.5, delay: 0.3 }); // she has just come in the front door
     this.hintEl.classList.remove('is-gone'); this.walker.moved = false;
     this.medals.hidden = false; this.spotNav.hidden = false; this.roomsBtn.hidden = false;
-    $('#readtext').hidden = false;
+    $('#readtext').hidden = false; this.fsBtn.hidden = false;
     this.checkMirror(false);
   }
 
@@ -591,6 +664,7 @@ class Walk {
 
   activate(t) {
     if (!t || this.mode !== 'walk') return;
+    this.prompts.used(this.touch ? 'topen' : 'open');
     if (t.kind === 'lemon') this.lemon(t.id);
     else this.openSpot(t.id);
   }
@@ -692,6 +766,7 @@ class Walk {
     try { if (isLittle) await runLittle(id, ctx); else await runChapter(id, ctx); } catch (e) { console.error(e); }
     this.chTick = null; this.onTap = null;
     if (id !== 'c7') player.duck(false, 'story');
+    this.prompts.used('close');
     if (id === 'c7') { state.markDone('c7'); this.toLetter(); return; }
     const first = state.markDone(id);
     if (id === 'c5') { this.openCurtain(true); await new Promise((r) => setTimeout(r, reduced() ? 300 : 1900)); }
@@ -1027,7 +1102,7 @@ class Walk {
       hu.uMusic.value.copy(u.uMusic.value); hu.uKick.value.copy(u.uKick.value);
     }
     this.t += dt * (1 + 0.5 * energy * motion);
-    for (const x of [u, hu]) { x.uTime.value = this.t; x.uClock.value = this.clock; x.uMotion.value = motion; x.uDensity.value = this.density; }
+    for (const x of [u, hu]) { x.uTime.value = this.t; x.uClock.value = this.clock; x.uMotion.value = motion; x.uDensity.value = this.density * (this.userDensity ?? 1); }
     const mode = this.mode;
     const hall = mode === 'prologue' || mode === 'dawn' || mode === 'dawnfade';
     const apt = this.baseSize && (mode !== 'prologue' && mode !== 'loading' && mode !== 'dawnfade');
@@ -1057,6 +1132,9 @@ class Walk {
       L.forEach(({ l }, i) => { u.uLPos.value[i].set(l.p.x, l.p.y, l.p.z, l.range); u.uLCol.value[i].set(l.col.r * l.k, l.col.g * l.k, l.col.b * l.k, l.zone); });
       u.uSize.value = this.baseSize * this.sizeK / Math.sqrt(this.density);
       this.highlight();
+      if (this.frame % 6 === 0) this.updatePrompts();
+      const wk = this.walker, on = mode === 'walk' && (wk.locked || (this.touch && wk.dragging));
+      this.reticle.classList.toggle('is-on', on); this.reticle.classList.toggle('is-hot', on && !!this.target);
       this.chTick?.(this.clock, dt);
       if (this.clock > (this.nextGlint ??= 6)) { this.nextGlint = this.clock + 9 + Math.random() * 2; this.glint(); }
     }
