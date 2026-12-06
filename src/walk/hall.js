@@ -43,10 +43,11 @@ export function buildHall() {
     const p = P.person({ h: hh, top: c, bottom: '#2E2C33', long: i % 2 === 1, hair: i % 3 ? '#2A1E1A' : '#5A3E2A' });
     p.position.set(x, 0, z); p.rotation.y = (i * 2.3) % 6.28; root.add(p); crowd.push(p);
   });
-  // the two of them: him in a grey tee, her in lilac pajamas with messy hair, facing away, leaning on him
+  // the two of them: him in a grey tee, her in lilac pajamas with messy hair, standing
+  // just in front of him with her back to his chest (she leans into him in the first beat)
   const him = P.person({ h: 1.78, top: '#9A9EA6', bottom: '#2F3340', skin: '#B9835E', hair: '#1C1412' });
-  him.position.set(0.2, 0, 0); him.rotation.y = -0.15; root.add(him);
+  him.position.set(0.22, 0, 0); him.rotation.y = -0.12; root.add(him);
   const her = P.person({ h: 1.6, top: '#C9B3E6', bottom: '#B9A3D9', skin: '#E2B496', hair: '#2E1F1A', long: true, messy: true });
-  her.position.set(-0.2, 0, 0.12); her.rotation.y = Math.PI * 0.92; root.add(her);
+  her.position.set(-0.08, 0, 0.21); her.rotation.y = 0.14; root.add(her);
   return { root, colliders, lights, him, her, crowd };
 }

@@ -35,6 +35,9 @@ chime, the dawn whoosh, the clock chapter's pad).
 | `freesound_community-barefoot-steps-on-tile-14815` | footsteps on the bathroom tile | Pixabay | Pixabay Content License |
 | `antonld-quiet-room-ambience-with-traffic-outside-120009` | bedroom room tone, the city outside the windows | Pixabay | Pixabay Content License |
 | `mixkit-refrigerator-hum-1837` | the kitchen's fridge hum | Mixkit | Mixkit Sound Effects Free License |
+| `mixkit-magic-astral-sweep-effect-2629` | gold sparkle (sweep) | Mixkit | Mixkit Sound Effects Free License |
+| `mixkit-magic-sparkle-whoosh-2350` | gold sparkle (whoosh) | Mixkit | Mixkit Sound Effects Free License |
+| `mixkit-magic-glitter-or-particles-2352` | gold sparkle (glitter) | Mixkit | Mixkit Sound Effects Free License |
 | `CLOCKTick_InsJ_Clock-12_Ticking_Multi_LOOP` | the wall clock ticking | gamesounds.xyz (Sonniss GameAudioGDC bundle) | Sonniss GDC license: royalty-free, no attribution required |
 | `CLOCKTick_InsJ_Clock-07_Ticking_Single-01` | a single clock tick | gamesounds.xyz (Sonniss GameAudioGDC bundle) | Sonniss GDC license: royalty-free, no attribution required |
 | `SHELVE Open Close Soft 01` | the nightstand drawer | gamesounds.xyz (Sonniss GameAudioGDC bundle) | Sonniss GDC license: royalty-free, no attribution required |

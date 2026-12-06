@@ -39,3 +39,42 @@ The passcode screen is a front door, not a vault.
 - **Photos/videos**: originals go in `private/raw/` (gitignored, never committed), then
   `PASSCODE=... node scripts/media.mjs`. The script refuses to run if the passcode doesn't match.
 - **Sound effects**: `node scripts/sfx.mjs`.
+
+## Loading and performance (round 3)
+
+The first-click hang was first-use GPU work: shader compile and link, geometry and
+texture upload, the bloom targets. All of it now happens behind the loading screen,
+before the passcode (`prepare()` in `src/walk/app.js`):
+
+1. Build and sample the apartment and the hallway (in slices, so the loader keeps drawing).
+2. Build the close-up dot layer for every story (kept hidden until that story opens).
+3. `compileAsync` every material with everything visible, for both looks (dots and
+   classic), with the bloom buffer bound; a `fenceSync` / `clientWaitSync` poll covers
+   browsers without `KHR_parallel_shader_compile`.
+4. Draw every chunk and mesh once, hidden, 24 per frame, and `initTexture` every texture.
+5. One frame through the full bloom chain for each scene.
+
+Then the loader fades (1.2 s) into the login. After the passcode only the start remains.
+
+Other changes: a tap tests a ray against each target's bounding sphere plus the walls and
+floor, not the 600 meshes. Pixel ratio caps at 2 (desktop) and 1.5 (phones). Bloom runs at
+half resolution and is skipped after two seconds of frames over 22 ms (back after five
+seconds under 15 ms). Quality Auto still steps density, then resolution, down and up.
+
+Check: `OFY_PASS_FILE=<file outside the repo> node scripts/check-layout.cjs` (dev server
+running) opens every story, lemon and setting and fails if `renderer.info.programs`
+grew past the warm-up. It also checks the phone sheet, the desktop panel and the photo frames.
+
+### Before and after
+
+Measured headless in Chromium with SwiftShader (software WebGL, no GPU), so absolute
+times are far slower than any real device; compare the columns, not the numbers.
+"First click" is the longest frame in the 5 s after opening the first story.
+
+| | Desktop 1440x900 before | after | Phone 390x844 before | after |
+|---|---|---|---|---|
+| Passcode to walking | 19.1 s | 0.3 to 1.3 s | 4.1 s | 0.14 s |
+| Loader (page open to login) | none | 31 s (software GL) | none | 7.9 s |
+| First click, longest frame | 717 ms | 433 ms | 217 ms | 117 ms |
+| Median frame while walking | 117 ms | 100 ms | 50 ms | 50 ms |
+| Shader programs after first click | 11 (compiled on use) | 13 (all at warm-up, no growth) | 11 | 13 |

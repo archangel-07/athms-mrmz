@@ -199,7 +199,7 @@ const SCRIPTS = {
     f.userData.restoreChip = () => { gsap.killTweensOf([chip.position, chip.rotation]); inner.add(chip); chip.position.copy(home0.p); chip.rotation.copy(home0.r); chip.scale.copy(home0.s); };
     await wait(D(1.0));
     const p = burstAt(ctx, f, [0, 0.02, 0], 1.4);
-    audio.play('sparkle', { volume: 0.4 }); sparkle(p.x, p.y, 5, 40);
+    sparkle(p.x, p.y, 5, 40);
     s.text();
     await g.ready().catch(() => {}); g.reveal(0.4);
     await wait(D(2));

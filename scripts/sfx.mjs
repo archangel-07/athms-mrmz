@@ -37,6 +37,7 @@ const F = {
   keys: 'yzaak-keyboard-sound-satisfying', flash: 'malarbrush-camera-flash', magic: 'liecio-magic-sparkle', page: 'freesound_community-book-page-turn',
   handle: 'SBvfe1_Door Handle', wood: 'wooden floor 1 loop', tile: 'freesound_community-barefoot-steps-on-tile',
   fridge: 'mixkit-refrigerator-hum', city: 'antonld-quiet-room-ambience-with-traffic',
+  sweep: 'mixkit-magic-astral-sweep-effect', whoosh: 'mixkit-magic-sparkle-whoosh', glitter: 'mixkit-magic-glitter-or-particles',
 };
 
 // Effects. A slot is a list of takes; a take with `mix` is several layers
@@ -67,6 +68,11 @@ const SLOTS = {
   shutter: [t(F.flash, 0.1, 1.3, { fo: 0.4 })],
   pluck: [{ mix: [synth('pluck'), { ...t(F.magic, 0, 1.1, { fo: 0.5 }), at: 0.03, db: -13 }] }], // lemon: soft pluck + a tiny magic chime
   sparkle: [t(F.magic, 0, 1.7, { fo: 0.8, db: -2 })],
+  // gold sparkle, three variants; the visual peak lines up with each one's loudest
+  // moment (src/walk/sparkle.js PEAK: 0.37, 0.41 and 0.87 s into the take)
+  sparkle_sweep: [t(F.sweep, 0.05, 2.3, { fo: 0.7, db: -3 })],
+  sparkle_whoosh: [t(F.whoosh, 0.03, 1.6, { fo: 0.45, db: -3 })],
+  sparkle_glitter: [t(F.glitter, 0.9, 3.0, { fo: 0.9, db: -3 })],
   burst: [{ mix: [t(F.wind, 0, 4.5, { fo: 2 }), { ...t(F.magic, 2.1, 1.8, { fo: 0.8 }), at: 0.05, db: -5 }] }], // sparkle + reset
   complete: [{ mix: [t(F.fairy, 0, 1.9, { fo: 0.8 }), { ...synth('complete'), at: 0.12, db: -8 }] }],
   page: [t(F.page, 2.34, 0.75, { fo: 0.25 }), t(F.page, 4.07, 0.75, { fo: 0.25 }), t(F.page, 7.98, 0.8, { fo: 0.25 })],

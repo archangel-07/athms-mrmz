@@ -22,9 +22,11 @@ import { openTextView } from '../ui/textview.js';
 import { runChapter, runLittle } from '../ui/chapters.js';
 import { openLetter } from '../ui/letter.js';
 import * as media from '../lib/media.js';
-import { settings } from '../lib/settings.js';
+import { settings, DEFAULTS } from '../lib/settings.js';
+import { photo } from '../ui/photos.js';
 import { player } from '../audio/player.js';
 import { makePrompts, keyName } from '../ui/prompts.js';
+import { openSettings, isSettingsOpen } from '../ui/settings.js';
 
 THREE.ColorManagement.enabled = false;
 const $ = (s) => document.querySelector(s);
@@ -36,24 +38,39 @@ const D_ = 8; // apartment depth (z)
 // the window light takes on the color of the last thing she opened
 const STORY_LIGHT = { c1: '#F7C6CF', c2: '#FFCF9A', c3: '#F9C3A8', c4: '#F4B3C4', c5: '#CFE0F4', c6: '#DCCBF4', a: '#F0D2B4', b: '#F8C4CF', c: '#D2CCF6', d: '#F6DCC0' };
 
+// Everything 3D is built and warmed up behind the loading screen, before the
+// passcode: building the dots, compiling every shader variant, uploading every
+// chunk and texture, one frame through the bloom. After the passcode, start()
+// only has to begin.
+let prepP = null;
+export function prepare(progress = () => {}) { return (prepP ||= boot(progress)); }
+
 export async function start() {
+  const app = await prepare();
+  if (!app) { fallback(); return; }
+  app.begin();
+}
+
+async function boot(progress) {
   const canvas = $('#gl');
   let renderer;
   // ask a throwaway canvas first, so a phone without WebGL2 goes straight to the text view
   let ok = false;
   try { const gl = document.createElement('canvas').getContext('webgl2'); ok = !!gl; gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { ok = false; }
-  if (!ok) { fallback(); return; }
+  if (!ok) return null;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     if (!renderer.capabilities.isWebGL2) throw new Error('webgl2 needed');
-  } catch { fallback(); return; }
+  } catch { return null; }
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fallback(); }, { once: true });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setClearColor('#E9DDF5', 1);
   const app = new Walk(renderer);
   window.__walk = app;
   window.__state = state;
-  await app.init();
+  window.__ofy = { photo, settings, DEFAULTS, sparkle }; // hooks for scripts/check-layout.cjs
+  try { await app.init(progress); } catch (e) { console.error(e); return null; }
+  return app;
 }
 
 export function fallback() {
@@ -121,7 +138,7 @@ class Walk {
     document.body.classList.toggle('void-light', !cl && !dark);
   }
 
-  async init() {
+  async init(progress) {
     const { root, colliders } = buildShell();
     this.root = root;
     const apt = buildApartment(root, colliders);
@@ -165,28 +182,112 @@ class Walk {
 
     // the prologue's hallway is small: sample it now and start there
     this.buildHall();
-    try { this.react = makeReactor(Howler.ctx, Howler.masterGain); } catch (e) { console.warn('no analyser', e); }
     addEventListener('resize', () => this.resize());
     this.resize();
+    this.mode = 'loading';
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
-    const first = !state.get().seenPrologue;
-    if (first) this.startPrologue(); else this.mode = 'loading';
-
-    // the apartment: sampled a little at a time so the prologue never stutters
-    // (start() returns now, so the gate can go)
-    this.aptReady = (async () => {
-      await this.sampleApartment();
-      this.boothPhotos();
-      this.motes();
-      this.sparkles();
-      this.shafts();
-      if (!first) { this.u.uGlobalFade.value = 0; this.enterWalk(); gsap.to(this.u.uGlobalFade, { value: 1, duration: 1.2, ease: 'sine.inOut' }); }
-    })();
-    this.aptReady.catch((e) => console.error(e));
+    progress(0.08);
+    // the apartment: sampled a little at a time so the loader keeps drawing
+    await this.sampleApartment((k) => progress(0.08 + k * 0.6));
+    this.sparkles();
+    this.shafts();
+    this.boothQuads();
+    await this.warmUp((k) => progress(0.68 + k * 0.32));
+    progress(1);
   }
 
-  async sampleApartment() {
+  // after the passcode (inside her tap, so sound may start)
+  begin() {
+    if (this.begun) return;
+    this.begun = true;
+    this.gearBtn.hidden = false;
+    try { this.react = makeReactor(Howler.ctx, Howler.masterGain); } catch (e) { console.warn('no analyser', e); }
+    this.boothPhotos();
+    if (!state.get().seenPrologue) this.startPrologue();
+    else { this.u.uGlobalFade.value = 0; this.enterWalk(); gsap.to(this.u.uGlobalFade, { value: 1, duration: 1.2, ease: 'sine.inOut' }); }
+  }
+
+  // ---------------------------------------------------------------- warm-up
+  // First use of anything on the GPU is what made the first click hang: shader
+  // compile and link, geometry and texture upload, the bloom targets. Do all of
+  // it now, a little per frame, while the loader draws.
+  async warmUp(progress = () => {}) {
+    const r = this.r, gl = r.getContext(), t0 = performance.now();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => res()));
+    // 0. the close-up dot layers for every story, hidden until opened
+    this.detailCache ||= new Map();
+    for (const [id, spot] of Object.entries(this.spots)) {
+      if (this.detailCache.has(id)) continue;
+      const d = this.buildDetail(new THREE.Vector3(...spot.view.look), spot.view.r || 1.25, 5);
+      d.cached = true; this.detailCache.set(id, d);
+      await frame();
+    }
+    const scenes = [[this.scene, this.cam], [this.hscene, this.hcam]];
+    // everything visible for the pass (lemons, the rose, silhouettes...), put back after
+    const hidden = [];
+    for (const [sc] of scenes) sc.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    const looks = (cl) => { for (const m of [...this.meshes, ...(this.hallMeshes || [])]) if (m.userData.matDots) m.material = cl ? m.userData.matClassic : m.userData.matDots; };
+    // 1. compile every variant, for the bloom buffer (the target is part of the program key)
+    r.setRenderTarget(this.post.main);
+    for (const cl of [!this.classic, this.classic]) {
+      looks(cl);
+      for (const [sc, cam] of scenes) { await r.compileAsync(sc, cam); await frame(); }
+    }
+    // without KHR_parallel_shader_compile compileAsync returns at once: wait on a fence
+    await this.gpuIdle(gl);
+    progress(0.25);
+    // 2. upload every dot chunk, mesh and texture by drawing it hidden, a few per frame
+    const items = [];
+    for (const [sc, cam] of scenes) sc.traverse((o) => { if (o.isMesh || o.isPoints) items.push([o, sc, cam]); });
+    const lc = new THREE.PerspectiveCamera(); const L = 7;
+    for (let i = 0; i < items.length; i += 24) {
+      const batch = items.slice(i, i + 24);
+      for (const [o] of batch) { o.layers.enable(L); o.userData.fc = o.frustumCulled; o.frustumCulled = false; }
+      for (const [sc, cam] of scenes) {
+        if (!batch.some((b) => b[1] === sc)) continue;
+        lc.copy(cam); lc.layers.set(L);
+        r.setRenderTarget(this.post.a); r.render(sc, lc);
+      }
+      for (const [o] of batch) { o.layers.disable(L); o.frustumCulled = o.userData.fc; }
+      progress(0.25 + 0.55 * Math.min(1, (i + 24) / items.length));
+      await frame();
+    }
+    const texs = new Set();
+    for (const [sc] of scenes) sc.traverse((o) => {
+      const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of ms) { if (m.map) texs.add(m.map); for (const u of Object.values(m.uniforms || {})) if (u?.value?.isTexture) texs.add(u.value); }
+    });
+    texs.forEach((t) => r.initTexture(t));
+    // put things back
+    looks(this.classic);
+    hidden.forEach((o) => { o.visible = false; });
+    // 3. one full frame through the bloom chain, for each scene
+    const cam0 = this.cam.position.clone();
+    this.cam.position.set(START.x, 1.6, START.z); this.cam.updateMatrixWorld();
+    this.post.render(() => { r.setClearColor(this.voidCol, 1); r.clear(); r.render(this.scene, this.cam); }, 0);
+    this.post.render(() => { r.setClearColor(this.hallVoid, 1); r.clear(); r.render(this.hscene, this.hcam); }, 0);
+    this.cam.position.copy(cam0);
+    await this.gpuIdle(gl);
+    this.warm = { ms: Math.round(performance.now() - t0), programs: r.info.programs.length };
+    console.info(`warm-up ${this.warm.ms} ms, ${this.warm.programs} programs`);
+    progress(1);
+  }
+
+  gpuIdle(gl) {
+    return new Promise((res) => {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+      const t = performance.now();
+      const poll = () => {
+        const st = gl.clientWaitSync(sync, 0, 0);
+        if (st === gl.ALREADY_SIGNALED || st === gl.CONDITION_SATISFIED || st === gl.WAIT_FAILED || performance.now() - t > 5000) { gl.deleteSync(sync); res(); }
+        else setTimeout(poll, 16);
+      };
+      poll();
+    });
+  }
+
+  async sampleApartment(progress = () => {}) {
     const meshes = this.meshes, colliders = this.colliders;
     // sun shadow, baked once into each point
     const shadowAt = bakeShadow(this.r, this.scene, meshes, this.u.uSunDir.value, this.phone ? 1024 : 2048);
@@ -206,8 +307,10 @@ class Walk {
     };
     let total = 0, t = performance.now();
     const chunks = new Map(); // static dots, merged per room and class
+    let mi = 0;
     for (const m of meshes) {
-      if (performance.now() - t > (this.mode === "prologue" ? 10 : 40)) { await new Promise((r) => setTimeout(r, 0)); t = performance.now(); }
+      if (performance.now() - t > 14) { progress(mi / meshes.length); await new Promise((r) => requestAnimationFrame(() => r())); t = performance.now(); }
+      mi++;
       const lk = m.userData.look, key = m.userData.spot || (m.userData.lemonId && `lemon:${m.userData.lemonId}`);
       let mat = key ? groupMat(key) : this.mat;
       if (lk.own) { const base = mat; mat = base.clone(); mat.uniforms = { ...base.uniforms, uGlow: { value: 0 }, uOpacity: { value: lk.fade ? 0 : 1 } }; }
@@ -302,22 +405,27 @@ class Walk {
     let i = -1, busy = false;
     const beatAnims = [
       () => {},
-      () => { // she leans against him
-        gsap.to(her.userData.body.rotation, { z: -0.13, duration: D(1.4), ease: 'sine.inOut' });
-        gsap.to(her.position, { x: -0.13, duration: D(1.4), ease: 'sine.inOut' });
+      () => { // she leans to the right, upper back against his chest, head tilted toward his shoulder
+        gsap.to(her.position, { x: 0.02, z: 0.17, duration: D(1.4), ease: 'sine.inOut' });
+        gsap.to(her.userData.body.rotation, { z: -0.12, x: -0.09, duration: D(1.4), ease: 'sine.inOut' });
+        gsap.to(her.userData.head.rotation, { z: -0.24, x: -0.06, duration: D(1.6), delay: D(0.3), ease: 'sine.inOut' });
         gsap.to(camS, { z: 2.75, y: 1.55, duration: D(2.2), ease: 'sine.inOut' });
       },
-      () => { // turns around, looks up
-        gsap.to(her.userData.body.rotation, { z: 0, duration: D(0.9), ease: 'sine.inOut' });
-        gsap.to(her.position, { x: -0.3, z: 0.3, duration: D(1.1), ease: 'sine.inOut' });
-        gsap.to(her.rotation, { y: 0.75, duration: D(1.4), ease: 'power2.inOut' });
-        gsap.to(her.userData.head.rotation, { x: -0.32, duration: D(1.2), delay: D(0.6), ease: 'sine.out' });
-        gsap.to(him.rotation, { y: -0.85, duration: D(1.4), delay: D(0.3), ease: 'sine.inOut' });
-        gsap.to(camS, { z: 2.25, y: 1.52, x: 0.15, duration: D(2.4), ease: 'sine.inOut' });
+      () => { // turns around, looks up, and smiles first: her face lights softly
+        gsap.to(her.userData.body.rotation, { z: 0, x: 0, duration: D(0.9), ease: 'sine.inOut' });
+        gsap.to(her.userData.head.rotation, { z: 0, duration: D(0.8), ease: 'sine.inOut' });
+        gsap.to(her.position, { x: -0.14, z: 0.14, duration: D(1.1), ease: 'sine.inOut' });
+        gsap.to(her.rotation, { y: 1.3, duration: D(1.4), ease: 'power2.inOut' }); // in profile, facing him
+        gsap.to(him.position, { z: 0.06, duration: D(1.2), ease: 'sine.inOut' });
+        gsap.to(her.userData.head.rotation, { x: -0.3, duration: D(1.2), delay: D(0.6), ease: 'sine.out' });
+        gsap.to(him.rotation, { y: -1.35, duration: D(1.4), delay: D(0.3), ease: 'sine.inOut' });
+        gsap.to(camS, { z: 2.25, y: 1.5, x: 0.05, duration: D(2.4), ease: 'sine.inOut' });
+        gsap.to(faces[1], { value: 0.38, duration: 1.6, delay: D(1.3), ease: 'sine.inOut' });
       },
-      () => { // smile back
+      () => { // he smiles back: her glow fades, his face lights
         gsap.to(him.userData.head.rotation, { x: 0.16, duration: D(1), ease: 'sine.inOut' });
-        gsap.to(faces, { value: 0.22, duration: 1.6, ease: 'sine.inOut' });
+        gsap.to(faces[1], { value: 0, duration: 1.2, ease: 'sine.inOut' });
+        gsap.to(faces[0], { value: 0.38, duration: 1.6, delay: 0.5, ease: 'sine.inOut' });
         gsap.to(camS, { z: 1.95, y: 1.5, duration: D(3), ease: 'sine.inOut' });
         this.rip(him.userData.head.getWorldPosition(new THREE.Vector3()), 0.6, this.hu);
       },
@@ -328,7 +436,7 @@ class Walk {
       audio.play('tap');
       if (i >= BEATS.length) { busy = true; cleanup(); this.dawn(); return; }
       busy = true; setTimeout(() => { busy = false; }, 650);
-      if (i === 0) { box.classList.add('is-on'); lace(box, { dur: 900 }); }
+      if (i === 0) box.classList.add('is-on'); // a plain subtitle bar: no frame, no lace
       reveal(txt, BEATS[i], { chunk: 3, gap: 0.2 });
       beatAnims[i]();
     };
@@ -342,7 +450,7 @@ class Walk {
   }
 
   async dawn() {
-    await this.aptReady; // almost always long done by now
+    // (the apartment was built and warmed up behind the loader)
     this.mode = 'dawn';
     audio.play('whoosh');
     const w = this.walker; w.pos.set(START.x, START.z); w.yaw = START.yaw; w.pitch = -0.04; w.update(0.016);
@@ -374,19 +482,60 @@ class Walk {
   }
 
   // The eight real photobooth strips, in true color on their paper quads.
-  boothPhotos() {
-    const strips = this.objs.cork.userData.strips;
-    strips.forEach((s) => {
+  // the photobooth strips on the cork board: built before the warm-up with a blank
+  // texture (so their shader is compiled with the rest), filled in after the passcode
+  boothQuads() {
+    const blank = new THREE.DataTexture(new Uint8Array([219, 219, 219, 255]), 1, 1);
+    blank.colorSpace = THREE.NoColorSpace; blank.needsUpdate = true;
+    this.booth = this.objs.cork.userData.strips.map((s) => {
       const { key, w, h } = s.userData;
-      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.86, 0.86, 0.86), transparent: true, opacity: 0 });
+      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.86, 0.86, 0.86), map: blank, transparent: true, opacity: 0 });
       const q = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.004, h - 0.004), m);
       q.position.set(0, -h / 2 - 0.006, 0.0016);
       s.add(q);
+      return { key, m };
+    });
+  }
+
+  boothPhotos() {
+    for (const { key, m } of this.booth || []) {
       media.url(key).then((url) => new THREE.TextureLoader().loadAsync(url)).then((tex) => {
         tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 4;
-        m.map = tex; m.needsUpdate = true; gsap.to(m, { opacity: 1, duration: 0.8 });
+        m.map = tex; this.r.initTexture(tex); gsap.to(m, { opacity: 1, duration: 0.8 });
       }).catch(() => {});
+    }
+  }
+
+  settingsPanel() {
+    if (isSettingsOpen()) return;
+    const w = this.walker, was = w.enabled;
+    w.unlock(); w.keys.clear(); w.enabled = false; // opening it lets go of the mouse, through code
+    this.label.hidden = true;
+    openSettings({
+      touch: this.touch,
+      canReset: this.mode === 'walk',
+      onReset: () => this.restart(),
+      onClose: () => { if (this.mode === 'walk') w.enabled = was || true; },
     });
+  }
+
+  // back to the very beginning (Reset progress, and after the letter)
+  restart({ fromLetter = false } = {}) {
+    document.querySelector('.letter')?.remove();
+    if (fromLetter) audio.stopSong();
+    state.reset();
+    try { sessionStorage.removeItem('ofy.revealed'); } catch { /* ignore */ }
+    this.initReveal();
+    this.undetail(0);
+    this.mirrorShimmer?.kill(); this.mirrorShimmer = null;
+    this.restore();
+    this.refresh();
+    document.body.classList.remove('is-night');
+    this.post.comp.uniforms.uExposure.value = 1.12;
+    const w = this.walker; w.pos.set(START.x, START.z); w.yaw = START.yaw; w.pitch = -0.04; w.enabled = false; w.unlock();
+    this.view.ox = 0; this.view.oy = 0;
+    player.duck(false, 'story');
+    this.startPrologue({ fromReset: true });
   }
 
   fullscreen() {
@@ -438,6 +587,8 @@ class Walk {
       if (cl) this.u.uReveal.value.set(1, 1, 1, 1);
     }
     document.body.classList.toggle('show-fps', !!S.fps);
+    if (S.quality !== this.quality) this.setQuality(S.quality);
+    if (w) w.reduced = reduced();
   }
 
   // ---------------------------------------------------------------- ui
@@ -457,9 +608,20 @@ class Walk {
     // full screen: real full screen where the browser allows it, a tip where it does not (iPhone)
     const fs = document.createElement('button'); fs.type = 'button'; fs.className = 'hud__btn'; fs.id = 'fullscreen'; fs.hidden = true;
     fs.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="hud__label">Full screen</span>';
-    fs.setAttribute('aria-label', 'Full screen');
+    fs.setAttribute('aria-label', 'Full screen'); fs.title = 'Full screen';
     fs.addEventListener('click', () => this.fullscreen());
     $('#hud').prepend(fs); this.fsBtn = fs;
+    // settings: the gear, or M
+    const gear = document.createElement('button'); gear.type = 'button'; gear.className = 'hud__btn hud__btn--icon settings-btn'; gear.id = 'settings-btn';
+    gear.innerHTML = '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="12" r="6.4" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>';
+    gear.setAttribute('aria-label', 'Settings (M)'); gear.title = 'Settings (M)';
+    gear.addEventListener('click', () => this.settingsPanel()); gear.hidden = true;
+    $('#hud').append(gear); this.gearBtn = gear;
+    addEventListener('keydown', (e) => {
+      if ((e.key !== 'm' && e.key !== 'M') || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || this.mode === 'loading' || this.mode === 'boot' || isSettingsOpen()) return;
+      e.preventDefault(); this.settingsPanel();
+    });
     this.dbgText = document.createElement('div'); this.dbgText.className = `walk-dbg${params.has('debug') ? ' is-debug' : ''}`; this.dbgText.setAttribute('aria-hidden', 'true'); app.append(this.dbgText);
 
     // a hint line for the mirror and friends
@@ -505,7 +667,7 @@ class Walk {
     app.append(nav); this.spotNav = nav;
 
     const hud = $('#hud');
-    const rooms = document.createElement('button'); rooms.type = 'button'; rooms.className = 'hud__btn'; rooms.id = 'rooms'; rooms.hidden = true;
+    const rooms = document.createElement('button'); rooms.type = 'button'; rooms.className = 'hud__btn'; rooms.id = 'rooms'; rooms.hidden = true; rooms.title = 'Rooms';
     rooms.setAttribute('aria-haspopup', 'true'); rooms.setAttribute('aria-expanded', 'false');
     rooms.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10v8.5h11V10"/><path d="M10.5 18.5v-4.5h3v4.5"/></svg><span class="hud__label">Rooms</span>';
     hud.prepend(rooms);
@@ -643,7 +805,7 @@ class Walk {
     V.copy(tgt.sph.center); V.y += tgt.sph.radius * 0.7; V.project(this.cam);
     const x = (V.x * 0.5 + 0.5) * innerWidth, y = (-V.y * 0.5 + 0.5) * innerHeight;
     let text;
-    if (tgt.kind === 'lemon') text = '👀';
+    if (tgt.kind === 'lemon') text = 'a lemon';
     else {
       const s = this.spots[tgt.id];
       text = tgt.id === 'c7' && !state.mirrorOpen() ? `${s.tip} (not yet)` : s.tip;
@@ -669,16 +831,33 @@ class Walk {
     else this.openSpot(t.id);
   }
 
+  // A tap tests the ray against simple shapes: each target's bounding sphere, then
+  // only the walls and floor (box meshes) for what is in the way. Cheap enough that
+  // the tap itself never stalls.
   tap(x, y) {
     if (this.mode !== 'walk') return;
-    const rc = new THREE.Raycaster(); rc.far = 12;
+    const rc = this._rc ||= new THREE.Raycaster();
+    rc.far = 12;
     rc.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.cam);
-    const hit = rc.intersectObjects(this.meshes, false).find((h) => h.object.visible && (h.object.userData.look.kind !== 'glass'));
-    if (!hit) return;
-    this.rip(hit.point, 0.9);
-    const o = hit.object.userData;
-    if (o.lemonId && hit.distance < 3.2 && !state.hasLemon(o.lemonId) && this.lemonOut(o.lemonId)) this.lemon(o.lemonId);
-    else if (o.spot && hit.distance < 4.5) this.openSpot(o.spot);
+    this._shell ||= this.meshes.filter((m) => { const k = m.userData.look.kind; return k === 'wall' || k === 'floor'; });
+    const wall = rc.intersectObjects(this._shell, false)[0];
+    const far = wall ? wall.distance : 12;
+    let best = null, bd = far;
+    const hit = new THREE.Vector3();
+    for (const t of this.targets()) {
+      if (t.kind === 'lemon' && (state.hasLemon(t.id) || !this.lemonOut(t.id))) continue;
+      // a little smaller than the bounding sphere, so a near miss stays a miss
+      const sph = this._sph ||= new THREE.Sphere();
+      sph.center.copy(t.sph.center); sph.radius = t.sph.radius * 0.8;
+      if (!rc.ray.intersectSphere(sph, hit)) continue;
+      const d = hit.distanceTo(rc.ray.origin);
+      if (d < bd) { bd = d; best = { t, p: hit.clone() }; }
+    }
+    if (best) {
+      this.rip(best.p, 0.9);
+      if (best.t.kind === 'lemon') { if (bd < 3.2) this.lemon(best.t.id); }
+      else if (bd < 4.5) this.openSpot(best.t.id);
+    } else if (wall) this.rip(wall.point, 0.9);
   }
 
   rip(p, amp = 1, u = this.u) { u.uRip.value[this.ripI++ % 4].set(p.x, p.y, p.z, this.clock - (1 - Math.min(1, amp)) * 0.3); }
@@ -773,7 +952,7 @@ class Walk {
     player.duck(true, 'story'); // the music steps back while she reads (lemons never do this)
     const byKey = document.activeElement === this.spotBtns[id];
     const back = { pos: this.cam.position.clone(), q: this.cam.quaternion.clone(), ox: 0, oy: 0 };
-    this.detail(new THREE.Vector3(...spot.view.look), spot.view.r || 1.25);
+    this.detail(new THREE.Vector3(...spot.view.look), spot.view.r || 1.25, 5, id);
     await this.glide(this.viewPose(spot, isLittle), isLittle ? 1.1 : 1.4);
     const ctx = this.ctx();
     try { if (isLittle) await runLittle(id, ctx); else await runChapter(id, ctx); } catch (e) { console.error(e); }
@@ -812,8 +991,20 @@ class Walk {
 
   // Close-up detail: a finer layer of points (k times the density, smaller dots)
   // inside a sphere around what the camera looks at; the coarse points there fade out.
-  detail(center, R, k = 5) {
+  // A finer layer of dots on the object being read about. Built for every spot
+  // during the warm-up and kept hidden, so opening a story samples nothing.
+  detail(center, R, k = 5, id = null) {
     this.undetail(0);
+    this.detailCache ||= new Map();
+    let d = id && this.detailCache.get(id);
+    if (!d) { d = this.buildDetail(center, R, k); if (id) { d.cached = true; this.detailCache.set(id, d); } }
+    d.layer.forEach((p) => { p.visible = true; });
+    this.detailLayer = d;
+    this.u.uHole.value.set(center.x, center.y, center.z, 0);
+    gsap.to(this.u.uHole.value, { w: R, duration: reduced() ? 0.01 : 1.2, ease: 'sine.inOut', delay: reduced() ? 0 : 0.3 });
+  }
+
+  buildDetail(center, R, k = 5) {
     const t0 = performance.now();
     const keepIn = (p, n, m) => p.distanceTo(center) < R + 0.02 && this.keep(p, n, m);
     const sph = new THREE.Sphere(), layer = [];
@@ -841,15 +1032,17 @@ class Walk {
       const aB = pts.geometry.attributes.aB; for (let i = 0; i < aB.count; i++) aB.setZ(i, aB.getZ(i) / Math.sqrt(km));
       layer.push(pts);
     }
-    this.detailLayer = { layer, mats: [...mats.values()] };
-    this.u.uHole.value.set(center.x, center.y, center.z, 0);
-    gsap.to(this.u.uHole.value, { w: R, duration: reduced() ? 0.01 : 1.2, ease: 'sine.inOut', delay: reduced() ? 0 : 0.3 });
+    layer.forEach((p) => { p.visible = false; });
     if (params.has('debug')) console.log(`detail: ${layer.reduce((a, p) => a + p.userData.count, 0)} pts in ${Math.round(performance.now() - t0)} ms`);
+    return { layer, mats: [...mats.values()] };
   }
   undetail(dur = 1) {
     const d = this.detailLayer; if (!d) return;
     this.detailLayer = null;
-    const drop = () => { d.layer.forEach((p) => { p.parent?.remove(p); p.geometry.dispose(); }); d.mats.forEach((m) => m.dispose()); };
+    const drop = () => {
+      if (d.cached) { d.layer.forEach((p) => { p.visible = false; }); return; }
+      d.layer.forEach((p) => { p.parent?.remove(p); p.geometry.dispose(); }); d.mats.forEach((m) => m.dispose());
+    };
     gsap.killTweensOf(this.u.uHole.value);
     if (!dur) { this.u.uHole.value.w = 0; drop(); return; }
     gsap.to(this.u.uHole.value, { w: 0, duration: dur, ease: 'sine.inOut', onComplete: drop });
@@ -897,6 +1090,7 @@ class Walk {
       const m = new THREE.Mesh(g, mat); m.renderOrder = 1; m.frustumCulled = false;
       this.scene.add(m);
     }
+    this.dust(wins);
     this.tintShafts(false);
   }
 
@@ -990,23 +1184,12 @@ class Walk {
     // reset: sparkle, the points let go, back to the start with sound still on
     const r = yesBtn.getBoundingClientRect();
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    audio.play('sparkle'); audio.play('burst', { delay: 0.05 });
+    audio.play('burst', { delay: 0.05 });
     sparkle(cx, cy, 14, 120);
     for (let k = 0; k < 4; k++) setTimeout(() => this.rip(this.cam.position.clone().add(V.set(0, 0, -1.5).applyQuaternion(this.cam.quaternion)), 1.6 - k * 0.25), k * 160);
     gsap.to(this.u.uGlobalFade, { value: 0, duration: 1.1, ease: 'power2.in' });
     await new Promise((res) => setTimeout(res, 1300));
-    document.querySelector('.letter')?.remove();
-    audio.stopSong();
-    state.reset();
-    this.mirrorShimmer?.kill(); this.mirrorShimmer = null;
-    this.restore();
-    this.refresh();
-    document.body.classList.remove('is-night');
-    this.post.comp.uniforms.uExposure.value = 1.12;
-    const w = this.walker; w.pos.set(START.x, START.z); w.yaw = START.yaw; w.pitch = -0.04; w.enabled = false;
-    this.view.ox = 0; this.view.oy = 0;
-    player.duck(false, 'story');
-    this.startPrologue({ fromReset: true });
+    this.restart({ fromLetter: true });
   }
 
   // ---------------------------------------------------------------- ambience
@@ -1025,31 +1208,49 @@ class Walk {
     audio.setRoom('room_city', Math.round(Math.max(0, 1 - d / 3.2) * 0.4 * 20) / 20, 0.8);
   }
 
-  motes() {
-    const N = 260, pos = new Float32Array(N * 3), seed = new Float32Array(N);
-    const boxes = [[1.2, 2.3, 0.9, 2.3, 0.1, 1.8], [7.4, 8.6, 0.9, 2.2, 0.1, 1.6], [3.6, 6.2, 0.5, 2.3, 5.6, 7.9]];
-    for (let i = 0; i < N; i++) {
-      const b = boxes[i % 3];
-      pos.set([b[0] + Math.random() * (b[1] - b[0]), b[2] + Math.random() * (b[3] - b[2]), b[4] + Math.random() * (b[5] - b[4])], i * 3);
-      seed[i] = Math.random();
+  // Dust in the light beams: motes that live only inside the ray volumes and drift
+  // slowly along them with one shared flow, each as bright as the beam where it is.
+  // Only time moves them (not the music, not the camera).
+  dust(wins) {
+    const N = this.phone ? 300 : 420;
+    this.dustU = [];
+    for (const w of wins) {
+      const pos = new Float32Array(N * 3), seed = new Float32Array(N * 4);
+      for (let i = 0; i < N; i++) seed.set([Math.random(), Math.random(), Math.random(), Math.random()], i * 4);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aS', new THREE.BufferAttribute(seed, 4));
+      const u = {
+        uTime: this.u.uClock, uProj: this.u.uProj, uCol: this.shaftU.uCol, uI: this.shaftU.uI, uFade: this.u.uGlobalFade,
+        uO: { value: new THREE.Vector3(w.x0, w.y0, w.z) }, uX: { value: new THREE.Vector3(w.x1 - w.x0, 0, 0) }, uY: { value: new THREE.Vector3(0, w.y1 - w.y0, 0) },
+        uD: { value: w.d.clone() }, uLen: { value: w.len },
+      };
+      this.dustU.push(u);
+      const m = new THREE.Points(g, new THREE.ShaderMaterial({
+        uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `attribute vec4 aS; uniform float uTime, uProj, uLen, uI, uFade; uniform vec3 uO, uX, uY, uD; varying float vA;
+          void main(){
+            // where across the window and how far along the beam; one slow shared flow inward
+            float t = uTime * 0.012;
+            float s = fract(aS.z + t);
+            float a = clamp(aS.x + 0.04 * sin(uTime * 0.11 + aS.w * 6.28), 0.02, 0.98);
+            float b = clamp(aS.y + 0.04 * sin(uTime * 0.09 + aS.z * 6.28), 0.02, 0.98);
+            vec3 p0 = uO + uX * a + uY * b;
+            float L = uLen > 0.0 ? uLen : min(6.0, (p0.y + 0.02) / -uD.y);
+            vec3 p = p0 + uD * (s * L);
+            vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+            gl_PointSize = clamp(0.008 * uProj / -mv.z, 1.5, 5.0);
+            // the beam's own brightness here (same falloff as the shaft)
+            float fall = smoothstep(0.0, 0.12, s) * (1.0 - smoothstep(0.55, 1.0, s));
+            vA = fall * uI * uFade * (11.0 + 6.0 * aS.w) * (0.75 + 0.25 * sin(uTime * 0.7 + aS.w * 40.0));
+          }`,
+        fragmentShader: `uniform vec3 uCol; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5 || vA < 0.004) discard; gl_FragColor = vec4(uCol * vA * (1.0 - d * 2.0), 1.0); }`,
+      }));
+      m.frustumCulled = false; m.renderOrder = 2;
+      this.scene.add(m);
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
-    this.moteU = { uTime: this.u.uClock, uProj: this.u.uProj, uCol: { value: new THREE.Color('#FFE9C8') }, uFade: this.u.uGlobalFade };
-    const m = new THREE.Points(g, new THREE.ShaderMaterial({
-      uniforms: this.moteU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: `attribute float seed; uniform float uTime, uProj; varying float vA;
-        void main(){ vec3 p = position; float t = uTime * (0.05 + seed * 0.04) + seed * 30.0;
-          p += vec3(sin(t * 1.3), sin(t * 0.7) * 0.6, cos(t)) * 0.18;
-          vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp(0.006 * uProj / -mv.z, 1.0, 6.0); vA = (0.25 + 0.5 * fract(seed * 7.0)) * (0.6 + 0.4 * sin(uTime * 0.8 + seed * 40.0)); }`,
-      fragmentShader: `uniform vec3 uCol; uniform float uFade; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(uCol * vA * uFade * (1.0 - d * 2.0), 1.0); }`,
-    }));
-    m.frustumCulled = false; m.renderOrder = 2;
-    this.scene.add(m);
   }
 
-  // Gold four-point stars with a soft halo and a short flare line. Bright enough to bloom.
+  // Gold glints: a small dot with a soft halo, bright enough to bloom.
   sparkles() {
     const N = 24;
     this.spk = { pos: new Float32Array(N * 3), t0: new Float32Array(N).fill(-99), size: new Float32Array(N), i: 0, N };
@@ -1066,9 +1267,9 @@ class Walk {
           gl_PointSize = vK > 0.0 ? clamp(sz * uProj / -mv.z * (0.7 + 0.3 * vK), 4.0, 140.0) : 0.0; }`,
       fragmentShader: `uniform vec3 uCol; varying float vK;
         void main(){ vec2 p = (gl_PointCoord - 0.5) * 2.0; float r = length(p);
-          float star = max(0.0, 1.0 - abs(p.x) * 9.0 - abs(p.y) * 1.1) + max(0.0, 1.0 - abs(p.y) * 9.0 - abs(p.x) * 1.1);
-          float halo = exp(-r * r * 9.0) * 0.6; float flare = max(0.0, 1.0 - abs(p.y) * 40.0) * (1.0 - abs(p.x)) * 0.35;
-          float a = (star + halo + flare) * vK; if (a < 0.01) discard; gl_FragColor = vec4(uCol * a * 3.0, 1.0); }`,
+          float core = 1.0 - smoothstep(0.12, 0.2, r); // a small gold dot with a warm glow (no star shapes)
+          float halo = exp(-r * r * 10.0) * 0.55;
+          float a = (core + halo) * vK; if (a < 0.01) discard; gl_FragColor = vec4(uCol * a * 3.0, 1.0); }`,
     }));
     m.frustumCulled = false; m.renderOrder = 3;
     this.spkPts = m; this.scene.add(m);
@@ -1088,8 +1289,27 @@ class Walk {
     }
   }
 
-  adapt(dt) {
+  // bloom is the first thing to go: off when frames take over 22 ms for two
+  // seconds, back when they stay under 15 ms for five
+  bloomWatch(dt) {
     if (params.get('q') === 'fixed') return;
+    const P = this.post;
+    if (dt > 0.022) { this.slowT = (this.slowT || 0) + dt; this.fastT = 0; } else if (dt < 0.015) { this.fastT = (this.fastT || 0) + dt; this.slowT = 0; }
+    if (!P.skipBloom && this.slowT > 2) { P.skipBloom = true; this.slowT = 0; }
+    else if (P.skipBloom && this.fastT > 5 && this.quality !== 'light') { P.skipBloom = false; this.fastT = 0; }
+  }
+
+  // quality: Auto steps density (then resolution) down when the frame rate falls,
+  // and back up; the fixed tiers pin both. Uniforms and sizes only, no recompile.
+  setQuality(q) {
+    this.quality = q;
+    const tiers = { high: [1, this.maxDpr], balanced: [0.7, Math.min(this.maxDpr, 1.5)], light: [0.45, 1] };
+    if (tiers[q]) { const [d, r] = tiers[q]; this.density = d; if (this.dpr !== r) { this.dpr = r; this.resize(); } this.post.skipBloom = q === 'light'; }
+    else if (q === 'auto' && this.post.skipBloom && !this.slowT) this.post.skipBloom = false;
+  }
+
+  adapt(dt) {
+    if (params.get('q') === 'fixed' || (this.quality && this.quality !== 'auto')) return;
     this.frames.push(dt); if (this.frames.length < 40) return;
     const avg = this.frames.reduce((a, b) => a + b, 0) / this.frames.length; this.frames.length = 0;
     const floor = 1 / 30, good = 1 / 50;
@@ -1162,6 +1382,7 @@ class Walk {
     else if (apt) this.post.render(drawApt, this.clock);
     else this.post.render(() => { r.setClearColor(this.voidCol, 1); r.clear(); }, this.clock);
     if (mode === 'walk' || mode === 'prologue') this.adapt(dt);
+    if (mode !== 'loading') this.bloomWatch(dt);
     if (this.dbgText && this.frame % 20 === 0) this.dbgText.textContent = `${Math.round(1 / Math.max(dt, 1e-3))} fps · ${Math.round((hall ? 0 : this.total || 0) * this.density / 1000)}k pts · dpr ${this.dpr} · ${mode}`;
   }
 }

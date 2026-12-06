@@ -4,6 +4,7 @@ import { makeLace } from './lib/lacecanvas.js';
 import { initAudio, play, setMuted, isMuted, ambientOff } from './audio/audio.js';
 import { player } from './audio/player.js';
 import { initMusicUI } from './ui/music.js';
+import { prologue } from './content/copy.js';
 
 const $ = (s) => document.querySelector(s);
 const gate = $('#gate');
@@ -14,8 +15,28 @@ const msg = $('#gate-msg');
 const resume = $('#gate-resume');
 const mute = $('#mute');
 
-// the 3D side loads while she types
+// Loading screen: dark, lace drawing itself dot by dot, a thin progress line and
+// one of Angelo's lines. The whole 3D side is built and warmed up behind it
+// (downloads, dots, shaders, uploads), then it fades into the light login.
+const loader = $('#loader');
+const bar = loader.querySelector('.loader__bar i');
+const p3 = prologue[3];
+loader.querySelector('.loader__line').textContent = p3.slice(p3.indexOf('It took'));
+const loaderLace = makeLace(loader, { theme: 'dark', layout: 'page', draw: true, dur: 3200 });
+let shown = 0;
+const progress = (k) => { shown = Math.max(shown, k); bar.style.transform = `scaleX(${shown.toFixed(3)})`; };
+const t0 = performance.now();
 const appP = import('./walk/app.js');
+appP.then((m) => { progress(0.05); return m.prepare(progress); })
+  .catch((e) => console.error(e))
+  .then(() => new Promise((r) => setTimeout(r, Math.max(0, 1600 - (performance.now() - t0))))) // let the lace finish a first pass
+  .then(() => {
+    progress(1);
+    loader.classList.add('is-done');
+    loader.setAttribute('aria-label', 'Loaded');
+    setTimeout(() => { loaderLace.stop(); loader.remove(); }, 1300);
+    if (!form.hidden) input.focus({ preventScroll: true });
+  });
 
 // lace runs off the page edges behind the card, never around it
 makeLace(gate, { theme: 'light', layout: 'page' });
@@ -64,7 +85,7 @@ form.addEventListener('submit', async (e) => {
 // Came back in the same tab: skip the passcode, but still ask for one tap
 // so the browser lets the sound start.
 restoreSession().then((ok) => {
-  if (!ok) { setTimeout(() => input.focus({ preventScroll: true }), 300); return; }
+  if (!ok) { if (!loader.isConnected) setTimeout(() => input.focus({ preventScroll: true }), 300); return; }
   form.hidden = true;
   resume.hidden = false;
   resume.addEventListener('click', enter, { once: true });

@@ -98,13 +98,18 @@ export class Post {
   render(drawScene, t, wipeTexture = null) {
     const r = this.r;
     r.setRenderTarget(this.main); drawScene();
-    this.bright.uniforms.tSrc.value = this.main.texture; this.pass(this.bright, this.a);
-    for (let i = 0; i < this.blurPasses; i++) {
-      const s = 1 + i;
-      this.blur.uniforms.tSrc.value = this.a.texture; this.blur.uniforms.uDir.value.set(s / this.hw, 0); this.pass(this.blur, this.b);
-      this.blur.uniforms.tSrc.value = this.b.texture; this.blur.uniforms.uDir.value.set(0, s / this.hh); this.pass(this.blur, this.a);
-    }
+    // bloom at half resolution; skipped while the frame rate is struggling (the
+    // composite keeps the same program, it just reads no bloom)
     const cu = this.comp.uniforms;
+    if (!this.skipBloom) {
+      this.bright.uniforms.tSrc.value = this.main.texture; this.pass(this.bright, this.a);
+      for (let i = 0; i < this.blurPasses; i++) {
+        const s = 1 + i;
+        this.blur.uniforms.tSrc.value = this.a.texture; this.blur.uniforms.uDir.value.set(s / this.hw, 0); this.pass(this.blur, this.b);
+        this.blur.uniforms.tSrc.value = this.b.texture; this.blur.uniforms.uDir.value.set(0, s / this.hh); this.pass(this.blur, this.a);
+      }
+      if (cu.uBloom.value === 0 && this.bloomK != null) cu.uBloom.value = this.bloomK;
+    } else if (cu.uBloom.value !== 0) { this.bloomK = cu.uBloom.value; cu.uBloom.value = 0; }
     cu.tSrc.value = this.main.texture; cu.tBloom.value = this.a.texture; cu.uTime.value = t;
     cu.tWipe.value = wipeTexture; if (!wipeTexture) cu.uWipe.value = -1;
     this.pass(this.comp, null);
