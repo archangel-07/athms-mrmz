@@ -34,6 +34,7 @@ const params = new URLSearchParams(location.search);
 const WINDOWS = [[1.75, 0], [8.0, 0], [4.9, 8]]; // window centres (x, z)
 const START = { x: 1.65, z: 7.3, yaw: -0.35 }; // just inside the front door, looking into the living room
 const V = new THREE.Vector3();
+const V2 = new THREE.Vector3();
 const D_ = 8; // apartment depth (z)
 // the window light takes on the color of the last thing she opened
 const STORY_LIGHT = { c1: '#F7C6CF', c2: '#FFCF9A', c3: '#F9C3A8', c4: '#F4B3C4', c5: '#CFE0F4', c6: '#DCCBF4', a: '#F0D2B4', b: '#F8C4CF', c: '#D2CCF6', d: '#F6DCC0' };
@@ -68,7 +69,7 @@ async function boot(progress) {
   const app = new Walk(renderer);
   window.__walk = app;
   window.__state = state;
-  window.__ofy = { photo, settings, DEFAULTS, sparkle }; // hooks for scripts/check-layout.cjs
+  window.__ofy = { gsap, player, photo, settings, DEFAULTS, sparkle }; // hooks for scripts/check-layout.cjs
   try { await app.init(progress); } catch (e) { console.error(e); return null; }
   return app;
 }
@@ -407,27 +408,32 @@ class Walk {
     const beatAnims = [
       () => {},
       () => { // she leans to the right, upper back against his chest, head tilted toward his shoulder
-        gsap.to(her.position, { x: 0.02, z: 0.17, duration: D(1.4), ease: 'sine.inOut' });
-        gsap.to(her.userData.body.rotation, { z: -0.12, x: -0.09, duration: D(1.4), ease: 'sine.inOut' });
-        gsap.to(her.userData.head.rotation, { z: -0.24, x: -0.06, duration: D(1.6), delay: D(0.3), ease: 'sine.inOut' });
+        // (her head ends beside his chin, never in it: scripts check the clearance frame by frame)
+        gsap.to(her.position, { x: -0.05, z: 0.22, duration: D(1.4), ease: 'sine.inOut' });
+        gsap.to(her.userData.body.rotation, { z: -0.1, x: -0.05, duration: D(1.4), ease: 'sine.inOut' });
+        gsap.to(her.userData.head.rotation, { z: -0.2, x: -0.04, duration: D(1.6), delay: D(0.3), ease: 'sine.inOut' });
         gsap.to(camS, { z: 2.75, y: 1.55, duration: D(2.2), ease: 'sine.inOut' });
       },
-      () => { // turns around, looks up, and smiles first: her face lights softly
-        gsap.to(her.userData.body.rotation, { z: 0, x: 0, duration: D(0.9), ease: 'sine.inOut' });
-        gsap.to(her.userData.head.rotation, { z: 0, duration: D(0.8), ease: 'sine.inOut' });
-        gsap.to(her.position, { x: -0.14, z: 0.14, duration: D(1.1), ease: 'sine.inOut' });
-        gsap.to(her.rotation, { y: 1.3, duration: D(1.4), ease: 'power2.inOut' }); // in profile, facing him
-        gsap.to(him.position, { z: 0.06, duration: D(1.2), ease: 'sine.inOut' });
-        gsap.to(her.userData.head.rotation, { x: -0.3, duration: D(1.2), delay: D(0.6), ease: 'sine.out' });
-        gsap.to(him.rotation, { y: -1.35, duration: D(1.4), delay: D(0.3), ease: 'sine.inOut' });
+      () => { // turns around, looks up, and smiles first: her face lights softly. One
+        // continuous timeline: she straightens and steps forward off his chest first,
+        // then turns in place, so her head never swings through his
+        const tl = gsap.timeline();
+        tl.to(her.userData.body.rotation, { z: 0, x: 0, duration: D(0.8), ease: 'sine.inOut' }, 0)
+          .to(her.userData.head.rotation, { z: 0, x: 0, duration: D(0.8), ease: 'sine.inOut' }, 0)
+          .to(her.position, { x: -0.06, z: 0.3, duration: D(0.8), ease: 'sine.inOut' }, 0)
+          .to(her.rotation, { y: 1.3, duration: D(1.3), ease: 'sine.inOut' }, D(0.55)) // in profile, facing him
+          .to(her.position, { x: -0.14, z: 0.16, duration: D(1.0), ease: 'sine.inOut' }, D(0.95))
+          .to(her.userData.head.rotation, { x: -0.3, duration: D(1.0), ease: 'sine.out' }, D(1.5))
+          .to(him.position, { z: 0.06, duration: D(1.2), ease: 'sine.inOut' }, D(0.3))
+          .to(him.rotation, { y: -1.35, duration: D(1.4), ease: 'sine.inOut' }, D(0.5));
         gsap.to(camS, { z: 2.25, y: 1.5, x: 0.05, duration: D(2.4), ease: 'sine.inOut' });
-        gsap.to(faces[1], { value: 0.38, duration: 1.6, delay: D(1.3), ease: 'sine.inOut' });
+        gsap.to(faces[1], { value: 0.38, duration: 1.6, delay: D(1.9), ease: 'sine.inOut' });
       },
       () => { // he smiles back: her glow fades, his face lights
         gsap.to(him.userData.head.rotation, { x: 0.16, duration: D(1), ease: 'sine.inOut' });
-        gsap.to(faces[1], { value: 0, duration: 1.2, ease: 'sine.inOut' });
-        gsap.to(faces[0], { value: 0.38, duration: 1.6, delay: 0.5, ease: 'sine.inOut' });
-        gsap.to(camS, { z: 1.95, y: 1.5, duration: D(3), ease: 'sine.inOut' });
+        gsap.to(faces[1], { value: 0, duration: 1.2, ease: 'sine.inOut', overwrite: true }); // even if her glow had not started yet
+        gsap.to(faces[0], { value: 0.38, duration: 1.6, delay: 0.5, ease: 'sine.inOut', overwrite: true });
+        gsap.to(camS, { z: 1.95, y: 1.5, duration: D(3), ease: 'sine.inOut', overwrite: 'auto' });
         this.rip(him.userData.head.getWorldPosition(new THREE.Vector3()), 0.6, this.hu);
       },
     ];
@@ -578,7 +584,7 @@ class Walk {
   applySettings() {
     const S = settings.all(), w = this.walker;
     w.sens = S.lookSens; w.invert = S.lookInvert; w.speedK = S.walkSpeed; w.lockKey = S.lockKey;
-    this.u.uDotScale.value = S.dotSize; if (this.hu) this.hu.uDotScale.value = S.dotSize;
+    this.dotScale = S.dotSize;
     this.userDensity = S.density;
     const auto = matchMedia('(pointer: fine) and (min-width: 900px)').matches ? 1.25 : 1;
     document.documentElement.style.setProperty('--ui-scale', S.uiScale === 'auto' ? auto : S.uiScale / 100);
@@ -1286,11 +1292,11 @@ class Walk {
     // about 5 px at 4 m, 2 px at 10 m)
     this.dotW = 0.03 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2));
     const maxPt = this.maxPt ||= Math.max(16, this.r.getContext().getParameter(this.r.getContext().ALIASED_POINT_SIZE_RANGE)[1] || 64);
-    this.u.uMaxPx.value = maxPt; this.u.uMinPx.value = 1.5 * this.dpr;
+    this.u.uMaxPx.value = maxPt; this.u.uMinPx.value = 1.5 * this.dpr; this.u.uViewH.value = h * this.dpr;
     if (this.hcam) {
       this.hcam.aspect = w / h; this.hcam.fov = w < h ? 74 : 58; this.hcam.updateProjectionMatrix();
       this.hu.uProj.value = (h * this.dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(this.hcam.fov / 2)));
-      this.hu.uMaxPx.value = maxPt; this.hu.uMinPx.value = 1.5 * this.dpr;
+      this.hu.uMaxPx.value = maxPt; this.hu.uMinPx.value = 1.5 * this.dpr; this.hu.uViewH.value = h * this.dpr;
       this.hDotW = 0.03 * Math.tan(THREE.MathUtils.degToRad(this.hcam.fov / 2));
     }
   }
@@ -1330,18 +1336,24 @@ class Walk {
     if (document.hidden) { this.last = now; return; }
     const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
     this.clock += dt; this.frame++;
-    const u = this.u, hu = this.hu, motion = reduced() ? 0 : 1;
+    // every driver below is smoothed with the step clamped at 1/30 s: a dropped frame,
+    // a refocused tab, a settings toggle or a quality change never makes a dot jump
+    const ds = Math.min(dt, 1 / 30), ease = (cur, x, rate) => cur + (x - cur) * (1 - Math.exp(-ds * rate));
+    const u = this.u, hu = this.hu;
+    const motion = this.motionS = ease(this.motionS ?? (reduced() ? 0 : 1), reduced() ? 0 : 1, 2.5);
     let energy = 0;
     if (this.react) {
       const m = this.react.update(dt, this.clock);
       energy = m.energy;
       u.uMusic.value.set(m.bass, m.light, m.loud, m.on);
-      // reduce motion freezes the heavy dots (no kicks)
-      u.uKick.value.set(m.kickV, m.kickH).multiplyScalar(motion > 0.5 ? 1 : 0);
+      u.uKick.value.set(m.kickV, m.kickH).multiplyScalar(motion); // reduce motion eases the heavy dots home
       hu.uMusic.value.copy(u.uMusic.value); hu.uKick.value.copy(u.uKick.value);
+      if (this.dbgText && this.frame % 900 === 0 && params.has('debug')) console.log(`heavy hits ${m.rate().toFixed(2)}/s (last 10 s), ${m.onsets} in all · ${document.querySelector('.np__title, .pill__title')?.textContent || ''}`);
     }
-    this.t += dt * (1 + 0.5 * energy * motion);
-    for (const x of [u, hu]) { x.uTime.value = this.t; x.uClock.value = this.clock; x.uMotion.value = motion; x.uDensity.value = this.density * (this.userDensity ?? 1); }
+    this.t += ds * (1 + 0.5 * energy * motion);
+    this.densS = ease(this.densS ?? this.density * (this.userDensity ?? 1), this.density * (this.userDensity ?? 1), 1.5);
+    this.dotScaleS = ease(this.dotScaleS ?? (this.dotScale ?? 1), this.dotScale ?? 1, 6);
+    for (const x of [u, hu]) { x.uTime.value = this.t; x.uClock.value = this.clock; x.uMotion.value = motion; x.uDensity.value = this.densS; x.uDotScale.value = this.dotScaleS; }
     const mode = this.mode;
     const hall = mode === 'prologue' || mode === 'dawn' || mode === 'dawnfade';
     const apt = this.baseSize && (mode !== 'prologue' && mode !== 'loading' && mode !== 'dawnfade');
@@ -1364,7 +1376,11 @@ class Walk {
       if (this.view.ox || this.view.oy) this.cam.setViewOffset(w, h, this.view.ox * w, this.view.oy * h, w, h); else this.cam.clearViewOffset();
       this.cam.updateMatrixWorld();
       const right = V.set(1, 0, 0).applyQuaternion(this.cam.quaternion);
-      u.uCamVel.value.copy(this.walker.smVel).multiplyScalar(motion); u.uCamRight.value.copy(right); u.uYawVel.value = this.walker.yawVel * motion; u.uPitchVel.value = this.walker.pitchVel * motion;
+      // camera drivers, smoothed and clamped: a glide or a cut turns the camera, never the dots
+      const cl = (v) => Math.max(-3, Math.min(3, v));
+      u.uCamVel.value.lerp(V2.copy(this.walker.smVel).multiplyScalar(motion), 1 - Math.exp(-ds * 6));
+      u.uCamRight.value.lerp(right, 1 - Math.exp(-ds * 3)).normalize();
+      u.uYawVel.value = ease(u.uYawVel.value, cl(this.walker.yawVel) * motion, 6); u.uPitchVel.value = ease(u.uPitchVel.value, cl(this.walker.pitchVel) * motion, 6);
       // practical lights: phones get the three nearest that are on
       const L = this.lights.filter((l) => l.k > 0.01).map((l) => ({ l, d: l.p.distanceTo(this.cam.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
       u.uNL.value = L.length;

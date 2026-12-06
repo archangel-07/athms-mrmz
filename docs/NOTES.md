@@ -78,3 +78,22 @@ times are far slower than any real device; compare the columns, not the numbers.
 | First click, longest frame | 717 ms | 433 ms | 217 ms | 117 ms |
 | Median frame while walking | 117 ms | 100 ms | 50 ms | 50 ms |
 | Shader programs after first click | 11 (compiled on use) | 13 (all at warm-up, no growth) | 11 | 13 |
+
+## Round 4: dots and motion
+
+Dots: one world size (about 1% of the screen height at 1.5 m), plain perspective, a
+1.5 px floor; blue-noise spacing (Poisson disc, hard minimum distance). Density per
+area: surfaces 1x, props 1.5x, key objects 3x. Desktop about 340k dots (4.1 cm mean
+spacing, 1.8 cm dots), phone about 145k (6.6 cm, 2.2 cm).
+
+Heavy dots: `src/walk/onset.js`, spectral flux 60 Hz to 6 kHz, threshold mean + 1.6 x
+deviation, 250 ms gap. `node scripts/onsets.mjs private/songs` over all 18 of the
+playlist's songs: 1.90 to 3.07 hits a second, median 2.19. Each hit pushes the next of
+two critically damped springs (vertical, horizontal) over 0.12 s: peak about 1 s
+after, home in about 4.5 s, no overshoot. A hit while the other spring is still out
+sends that one home faster. `?debug` logs the hit rate every 15 s.
+
+Every driver is smoothed with the step clamped at 1/30 s (motion, density, dot size,
+camera turn rates and the camera's right axis, music on). Prologue: the head turns
+about the neck; she steps off his chest before turning; a frame-by-frame check keeps
+the heads at least 1 cm clear (5% margin on their radii).

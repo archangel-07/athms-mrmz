@@ -50,8 +50,9 @@ export function makePointMaterial() {
     uLCol: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4()) },
     uNL: { value: 0 },
     uCamVel: { value: new THREE.Vector3() }, uCamRight: { value: new THREE.Vector3(1, 0, 0) }, uYawVel: { value: 0 }, uPitchVel: { value: 0 },
-    uMusic: { value: new THREE.Vector4() }, // x bass level, y light (mids + treble, smoothed), z loudness (smoothed), w music on (0..1)
-    uKick: { value: new THREE.Vector2() }, // heavy dots: x vertical impulse, y horizontal impulse (they take turns)
+    uMusic: { value: new THREE.Vector4() }, // x bass level, y light (mids + treble, smoothed), z swell (smoothed loudness), w music on (0..1)
+    uKick: { value: new THREE.Vector2() }, // heavy dots: the vertical and horizontal springs' displacement (they take turns)
+    uViewH: { value: 900 }, // drawing buffer height (px): heavy dots travel in screen terms
     uStrength: { value: 1 }, // master music reactivity (debug panel only)
     uRip: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -99, 0, -99)) },
     uFogCol: { value: new THREE.Color('#E9DDF5') }, uFogNear: { value: 4 }, uFogFar: { value: 13 }, uHaze: { value: 0.65 },
@@ -72,7 +73,7 @@ export function makePointMaterial() {
       attribute vec4 aC; // room, second seed, excursion distance (m), excursion period (0..1)
       attribute vec3 color;
       uniform float uTime, uClock, uMotion, uDensity, uSize, uProj, uMaxPx, uFill, uYawVel, uPitchVel, uFogNear, uFogFar, uHaze, uPulse, uGlobalFade, uGlow, uOpacity, uHoleMode;
-      uniform float uStrength, uClassic, uDotScale, uSizeMul, uMinPx;
+      uniform float uViewH, uStrength, uClassic, uDotScale, uSizeMul, uMinPx;
       uniform vec4 uHole, uReveal;
       uniform vec2 uKick;
       uniform vec3 uSunDir, uSunCol, uSky, uGround, uCamVel, uCamRight, uFogCol;
@@ -86,8 +87,10 @@ export function makePointMaterial() {
         float rnd = aA.z, s2 = aC.y, grp = aA.w;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float dCam = distance(wp.xyz, cameraPosition);
-        // density setting (fixed ranks: no popping); outline dots are for the classic look only
-        if (rnd > uDensity || (aC.x > 9.5 && uClassic < 0.5)) { off(); return; }
+        // density setting (fixed ranks, faded at the edge so a change never pops);
+        // outline dots are for the classic look only
+        float dk = smoothstep(uDensity, uDensity - 0.04, rnd);
+        if (dk <= 0.0 || (aC.x > 9.5 && uClassic < 0.5)) { off(); return; }
         float inside = 1.0 - smoothstep(uHole.w - 0.15, uHole.w, distance(wp.xyz, uHole.xyz));
         float hole = uHoleMode > 0.0 ? 1.0 - inside : inside;
         if (hole < 0.01) { off(); return; }
@@ -105,14 +108,21 @@ export function makePointMaterial() {
           sz *= 1.0 + 0.12 * sin(uClock * 1.3 + rnd * 60.0) + 0.55 * uMusic.y * S;
           if (s2 < 0.125) glow = uMusic.y * 0.9 * S; // one in eight glows, the rest only pulse
           drift = vec3(sin(uTime * 0.5 + rnd * 40.0), sin(uTime * 0.43 + rnd * 31.0), sin(uTime * 0.47 + rnd * 23.0)) * 0.006;
-        } else if (grp < 3.5) { // heavy: a slow excursion out and home again; bass hits kick them (vertical and horizontal take turns)
+        } else if (grp < 3.5) { // heavy: a slow excursion out and home again, and the music springs
           float per = mix(8.0, 30.0, aC.w), ph = fract(uTime / per + rnd * 7.0);
           float e = smoothstep(0.0, 0.3, ph) * (1.0 - smoothstep(0.42, 0.78, ph));
-          float dir = s2 < 0.5 ? -1.0 : 1.0;
-          float idle = e * aC.z * (1.0 - 0.6 * uMusic.w) * dir;
-          float kick = (0.06 + aC.z * 0.35) * dir * S;
           vec3 axis = grp < 2.5 ? vec3(0.0, 1.0, 0.0) : uCamRight;
-          drift = axis * (idle + kick * (grp < 2.5 ? uKick.x : uKick.y));
+          float dir = s2 < 0.5 ? -1.0 : 1.0;
+          if (dot(axis * dir, n) < -0.05) dir = -dir; // never into its own surface
+          float idle = e * aC.z * (1.0 - 0.6 * uMusic.w);
+          // each dot's share of the group's push: most modest, one in five travels far
+          // (up to about half the screen height at its distance)
+          float ha = fract(rnd * 91.7 + s2 * 13.1);
+          float frac = ha < 0.2 ? mix(0.18, 0.5, ha * 5.0) : mix(0.015, 0.07, (ha - 0.2) * 1.25);
+          float reach = frac * dCam * uViewH / uProj;
+          float kick = reach * S * (grp < 2.5 ? uKick.x : uKick.y);
+          float lift = 0.035 * uMusic.z * S * (0.4 + aC.z * 3.0);
+          drift = axis * dir * (idle + kick) + vec3(0.0, n.y < -0.5 ? -1.0 : 1.0, 0.0) * lift;
         } else { // camera: barely moves; trails a little on turns and pans
           float dist = min(dCam, 5.0);
           drift = -(uCamRight * uYawVel * 0.045 + vec3(0.0, 1.0, 0.0) * uPitchVel * 0.035) * dist * (0.35 + rnd);
@@ -160,7 +170,7 @@ export function makePointMaterial() {
         vCol = mix(c, uFogCol, f * uHaze);
         // fades go toward the void (dots stay opaque); classic fades with alpha too
         vCol = mix(uFogCol, vCol, uGlobalFade);
-        vA = mix(0.9, 1.0, uClassic) * uOpacity * smoothstep(0.06, 0.2, dist) * hole * mix(0.55, 1.0, local) * mix(1.0, (1.0 - f * 0.5) * uGlobalFade, uClassic);
+        vA = dk * mix(0.9, 1.0, uClassic) * uOpacity * smoothstep(0.06, 0.2, dist) * hole * mix(0.55, 1.0, local) * mix(1.0, (1.0 - f * 0.5) * uGlobalFade, uClassic);
         gl_Position = projectionMatrix * mv;
         // plain perspective: one world size, so near dots are open and far ones dense
         float px = uSize * ks * sz * uDotScale * mix(uSizeMul, 1.0, uClassic) * uProj / max(dist, 0.05);

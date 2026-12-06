@@ -755,14 +755,15 @@ export function person({ h = 1.7, top = '#8A8F9A', bottom = '#3A3A44', skin = '#
   put(body, new THREE.CapsuleGeometry(0.075 * k, 0.72 * k, 4, 10), cloth(bottom), 0.09 * k, 0.45 * k, 0);
   put(body, new THREE.CapsuleGeometry(0.17 * k, 0.4 * k, 6, 14), cloth(top), 0, 1.13 * k, 0).scale.z = 0.68;
   for (const s of [-1, 1]) put(body, new THREE.CapsuleGeometry(0.05 * k, 0.55 * k, 4, 8), cloth(top), s * 0.22 * k, 1.1 * k, 0, 0, 0, s * 0.08);
-  const head = grp(body, 0, 1.5 * k, 0);
-  put(head, new THREE.CapsuleGeometry(0.045 * k, 0.06 * k, 4, 8), { color: skin, density: 8, edges: false }, 0, -0.08 * k, 0); // neck
-  const face = put(head, sph(0.1 * k, 18, 14), { color: skin, density: 10, edges: false, own: true }, 0, 0.04 * k, 0);
+  // the head turns and tilts about the neck, not its own middle
+  const head = grp(body, 0, 1.42 * k, 0), N = 0.08 * k;
+  put(head, new THREE.CapsuleGeometry(0.045 * k, 0.06 * k, 4, 8), { color: skin, density: 8, edges: false }, 0, -0.08 * k + N, 0); // neck
+  const face = put(head, sph(0.1 * k, 18, 14), { color: skin, density: 10, edges: false, own: true }, 0, 0.04 * k + N, 0);
   face.scale.set(0.95, 1.1, 1);
   const hr = { color: hair, tex: 'plush', density: 10, edges: false };
-  put(head, sph(0.105 * k, 16, 12), hr, 0, 0.075 * k, -0.04 * k).scale.set(1.02, 0.95, 0.92);
-  if (long) put(head, rb(0.22 * k, 0.3 * k, 0.09 * k, 0.04 * k, 3), hr, 0, -0.1 * k, -0.07 * k);
-  if (messy) for (let i = 0; i < 7; i++) { const a = i * 0.9; put(head, sph(0.035 * k, 8, 6), hr, Math.cos(a) * 0.08 * k, 0.12 * k + (i % 3) * 0.012, Math.sin(a) * 0.06 * k - 0.02 * k); }
+  put(head, sph(0.105 * k, 16, 12), hr, 0, 0.075 * k + N, -0.04 * k).scale.set(1.02, 0.95, 0.92);
+  if (long) put(head, rb(0.22 * k, 0.3 * k, 0.09 * k, 0.04 * k, 3), hr, 0, -0.1 * k + N, -0.07 * k);
+  if (messy) for (let i = 0; i < 7; i++) { const a = i * 0.9; put(head, sph(0.035 * k, 8, 6), hr, Math.cos(a) * 0.08 * k, 0.12 * k + N + (i % 3) * 0.012, Math.sin(a) * 0.06 * k - 0.02 * k); }
   root.userData = { body, head, face };
   return root;
 }
