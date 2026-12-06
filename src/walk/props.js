@@ -468,15 +468,22 @@ export function counterRun(len = 3.1, ovenAt = -0.65, binkAt = 0.65, sinkAt = 0.
   put(g, rb(len, 0.08, 0.56, 0.006), { color: '#3E3A36', density: 2 }, 0, 0.04, -0.02); // toe kick
   // carcass on each side of the oven opening, so the open oven shows its cavity
   const carcass = (a, b) => { if (b - a > 0.01) put(g, rb(b - a, 0.78, 0.58, 0.008), cab, (a + b) / 2, 0.47, 0); };
-  if (ovenAt == null) carcass(-len / 2, len / 2); else { carcass(-len / 2, ovenAt - 0.3); carcass(ovenAt + 0.3, len / 2); }
-  const n = Math.round(len / 0.5);
-  for (let i = 0; i < n; i++) {
-    const cx = -len / 2 + (i + 0.5) * (len / n);
-    if (Math.abs(cx - ovenAt) < 0.32) continue;
-    put(g, rb(len / n - 0.01, 0.62, 0.02, 0.005), door, cx, 0.42, 0.295);
-    put(g, rb(len / n - 0.01, 0.13, 0.02, 0.005), door, cx, 0.79, 0.295);
-    put(g, rb(0.12, 0.012, 0.016, 0.005), { color: C.brass, density: 16 }, cx, 0.79, 0.31);
-    put(g, rb(0.012, 0.12, 0.016, 0.005), { color: C.brass, density: 16 }, cx + (i % 2 ? -1 : 1) * (len / n / 2 - 0.05), 0.6, 0.31);
+  // a few mm of air each side of the oven, so its sides never share a plane with the cabinets
+  const gap = 0.303;
+  const sections = ovenAt == null ? [[-len / 2, len / 2]] : [[-len / 2, ovenAt - gap], [ovenAt + gap, len / 2]];
+  let di = 0;
+  for (const [a, b] of sections) {
+    carcass(a, b);
+    // doors laid out within each section, so none ever runs across the oven
+    const w = b - a, n = Math.max(1, Math.round(w / 0.5));
+    for (let i = 0; i < n; i++, di++) {
+      const cx = a + (i + 0.5) * (w / n), dw = w / n - 0.01;
+      if (dw < 0.08) continue;
+      put(g, rb(dw, 0.62, 0.02, 0.005), door, cx, 0.42, 0.295);
+      put(g, rb(dw, 0.13, 0.02, 0.005), door, cx, 0.79, 0.295);
+      put(g, rb(Math.min(0.12, dw * 0.5), 0.012, 0.016, 0.005), { color: C.brass, density: 16 }, cx, 0.79, 0.31);
+      put(g, rb(0.012, 0.12, 0.016, 0.005), { color: C.brass, density: 16 }, cx + (di % 2 ? -1 : 1) * (dw / 2 - 0.045), 0.6, 0.31);
+    }
   }
   put(g, rb(len + 0.02, 0.035, 0.62, 0.006), { color: '#ECE7E1', tex: 'quartz', density: 2.6 }, 0, 0.877, 0.02);
   // backsplash, subway tile (stops under a window when there is one)

@@ -4,10 +4,17 @@
 // and ambient occlusion, a random number, a category and its light zone.
 import * as THREE from 'three';
 import { MeshSurfaceSampler } from 'three/examples/jsm/math/MeshSurfaceSampler.js';
-import { zoneOf } from './world.js';
+import { zoneOf, roomOf, ROOMS } from './world.js';
 
-// category shares (tune freely): calm, music, camera
-export const SHARES = { calm: 0.7, music: 0.15, camera: 0.15 };
+// music groups by share (round 3): heavy vertical 5%, heavy horizontal 5%,
+// light 15%, regular 70%, camera 5%; picked from a hash of the dot's position
+const groupOf = (p) => {
+  const h = Math.sin(p.x * 12.9898 + p.y * 78.233 + p.z * 37.719) * 43758.5453, r = h - Math.floor(h);
+  return r < 0.05 ? 2 : r < 0.1 ? 3 : r < 0.25 ? 1 : r < 0.95 ? 0 : 4;
+};
+// size classes: surfaces (walls, floor, ceiling), props, key objects (chapter things,
+// plushes, lemons). size = share of the standard dot; med = the class's usual density
+export const CLASS = { surf: { size: 1, med: 1 }, prop: { size: 0.6, med: 6 }, key: { size: 0.35, med: 30 } };
 
 // ---- tiny value noise for textures ----
 const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -181,7 +188,9 @@ export function sampleMesh(mesh, perM2, material, light, keep = null) {
   let ne = 0; for (const [a, b] of edgeSegs) ne += Math.max(1, Math.floor(a.distanceTo(b) / edgeSpacing));
   const total = n + ne;
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
-  const aA = new Float32Array(total * 4), aB = new Float32Array(total * 3);
+  const aA = new Float32Array(total * 4), aB = new Float32Array(total * 3), aC = new Float32Array(total * 4);
+  const C = CLASS[mesh.userData.cls] || CLASS.prop, room0 = mesh.userData.room;
+  const sizeK = C.size * Math.pow(C.med / look.density, 0.35);
   const sampler = mesh.userData.sampler || new MeshSurfaceSampler(mesh).build(); delete mesh.userData.sampler;
   const base = new THREE.Color(look.color);
   const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
@@ -195,9 +204,10 @@ export function sampleMesh(mesh, perM2, material, light, keep = null) {
     if (edge) k *= 0.72;
     col.set([tmpC.r * k, tmpC.g * k, tmpC.b * k], i * 3);
     const L = light(wp, wn);
-    const r = Math.random(), c = Math.random();
-    aA.set([L.sun, L.ao, r, c < SHARES.calm ? 0 : c < SHARES.calm + SHARES.music ? 1 : 2], i * 4);
-    aB.set([look.emissive, zoneOf(wp.x, wp.z), (edge ? 0.55 : 1) / Math.sqrt(look.density)], i * 3);
+    const r = Math.random(), a = Math.random();
+    aA.set([L.sun, L.ao, r, groupOf(wp)], i * 4);
+    aB.set([look.emissive, zoneOf(wp.x, wp.z), (edge ? 0.55 : 1) * sizeK], i * 3);
+    aC.set([room0 ?? ROOMS[roomOf(wp.x, wp.z)], Math.random(), 0.02 + 0.3 * a * a * a, Math.random()], i * 4);
   };
   // even-ish spacing: reject candidates that land too close to an accepted point
   const ws = new THREE.Vector3(); mesh.getWorldScale(ws);
@@ -234,11 +244,40 @@ export function sampleMesh(mesh, perM2, material, light, keep = null) {
   g.setAttribute('color', new THREE.BufferAttribute(col.subarray(0, used * 3), 3));
   g.setAttribute('aA', new THREE.BufferAttribute(aA.subarray(0, used * 4), 4));
   g.setAttribute('aB', new THREE.BufferAttribute(aB.subarray(0, used * 3), 3));
+  g.setAttribute('aC', new THREE.BufferAttribute(aC.subarray(0, used * 4), 4));
   g.computeBoundingSphere();
   const pts = new THREE.Points(g, material);
   pts.frustumCulled = true;
   pts.userData.count = used;
   mesh.add(pts);
+  return pts;
+}
+
+// Static dots from many meshes merged into one cloud per room and class: one draw
+// call each, with a bounding sphere so the GPU skips what is off screen.
+// Each item is a Points child of a mesh; positions and normals go to world space.
+export function mergePoints(items, material) {
+  let n = 0; for (const p of items) n += p.geometry.attributes.position.count;
+  const names = ['position', 'normal', 'color', 'aA', 'aB', 'aC'], out = {};
+  for (const k of names) out[k] = new Float32Array(n * items[0].geometry.attributes[k].itemSize);
+  const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  let o = 0;
+  for (const p of items) {
+    p.updateWorldMatrix(true, false);
+    nm.getNormalMatrix(p.matrixWorld);
+    const g = p.geometry.attributes, c = g.position.count;
+    for (let i = 0; i < c; i++) {
+      v.fromBufferAttribute(g.position, i).applyMatrix4(p.matrixWorld); out.position.set([v.x, v.y, v.z], (o + i) * 3);
+      v.fromBufferAttribute(g.normal, i).applyMatrix3(nm).normalize(); out.normal.set([v.x, v.y, v.z], (o + i) * 3);
+    }
+    for (const k of ['color', 'aA', 'aB', 'aC']) out[k].set(g[k].array, o * g[k].itemSize);
+    o += c;
+  }
+  const g = new THREE.BufferGeometry();
+  for (const k of names) g.setAttribute(k, new THREE.BufferAttribute(out[k], items[0].geometry.attributes[k].itemSize));
+  g.computeBoundingSphere();
+  const pts = new THREE.Points(g, material);
+  pts.userData.count = n;
   return pts;
 }
 

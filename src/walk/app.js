@@ -5,10 +5,10 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { Howler } from 'howler';
-import { buildShell, buildApartment, makeKeep, ROOM_POSES, LIGHTS, H, roomOf } from './world.js';
+import { buildShell, buildApartment, makeKeep, makeSolids, ROOM_POSES, LIGHTS, H, roomOf, ROOMS } from './world.js';
 import * as audio from '../audio/audio.js';
-import { makePointMaterial, makeBackingMaterial, MAX_LIGHTS } from './pointmat.js';
-import { sampleMesh, weightedArea, bakeShadow, lightFns } from './points.js';
+import { makePointMaterial, makeBackingMaterial, depthMaterial, MAX_LIGHTS } from './pointmat.js';
+import { sampleMesh, weightedArea, bakeShadow, lightFns, mergePoints } from './points.js';
 import { Post } from './post.js';
 import { Walker } from './controls.js';
 import { buildHall, HALL } from './hall.js';
@@ -22,6 +22,7 @@ import { openTextView } from '../ui/textview.js';
 import { runChapter, runLittle } from '../ui/chapters.js';
 import { openLetter } from '../ui/letter.js';
 import * as media from '../lib/media.js';
+import { settings } from '../lib/settings.js';
 
 THREE.ColorManagement.enabled = false;
 const $ = (s) => document.querySelector(s);
@@ -29,7 +30,6 @@ const params = new URLSearchParams(location.search);
 const WINDOWS = [[1.75, 0], [8.0, 0], [4.9, 8]]; // window centres (x, z)
 const START = { x: 1.65, z: 7.3, yaw: -0.35 }; // just inside the front door, looking into the living room
 const V = new THREE.Vector3();
-const NIGHT = new THREE.Color('#140C20'), DAY = new THREE.Color('#E9DDF5');
 const D_ = 8; // apartment depth (z)
 // the window light takes on the color of the last thing she opened
 const STORY_LIGHT = { c1: '#F7C6CF', c2: '#FFCF9A', c3: '#F9C3A8', c4: '#F4B3C4', c5: '#CFE0F4', c6: '#DCCBF4', a: '#F0D2B4', b: '#F8C4CF', c: '#D2CCF6', d: '#F6DCC0' };
@@ -66,7 +66,7 @@ class Walk {
     this.r = renderer;
     this.phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
     this.touch = matchMedia('(pointer: coarse)').matches;
-    this.budget = +(params.get('pts') || (this.phone ? 106000 : this.touch ? 170000 : 235000));
+    this.budget = +(params.get('pts') || (this.phone ? 132000 : this.touch ? 190000 : 330000));
     this.maxDpr = Math.min(devicePixelRatio || 1, this.phone ? 1.5 : 2);
     this.dpr = this.maxDpr;
     this.scene = new THREE.Scene();
@@ -79,6 +79,44 @@ class Walk {
     this.mode = 'boot';
     this.view = { ox: 0, oy: 0 };
     this.target = null; this.frame = 0;
+    // the look: dots only in a void (default) or the round 2 classic look
+    this.classic = params.get('classic') === '1' || (!params.has('classic') && settings.get('classic'));
+    this.voidMode = params.get('void') || settings.get('void');
+    this.voidCol = new THREE.Color();
+  }
+
+  // Rooms gather from a loose cloud the first time she walks into them (once per visit).
+  initReveal() {
+    let seen = [];
+    try { seen = JSON.parse(sessionStorage.getItem('ofy.revealed') || '[]'); } catch { /* ignore */ }
+    this.revealed = new Set(seen);
+    const v = this.u.uReveal.value, all = reduced() || this.classic;
+    for (const [room, i] of Object.entries(ROOMS)) v.setComponent(i, all || this.revealed.has(room) ? 1 : 0);
+  }
+  reveal(room) {
+    if (!room || this.revealed.has(room)) return;
+    this.revealed.add(room);
+    try { sessionStorage.setItem('ofy.revealed', JSON.stringify([...this.revealed])); } catch { /* ignore */ }
+    const v = this.u.uReveal.value, i = ROOMS[room], o = { k: v.getComponent(i) };
+    if (reduced() || this.classic) { v.setComponent(i, 1); return; }
+    gsap.to(o, { k: 1, duration: 1.15, ease: 'power2.out', onUpdate: () => v.setComponent(i, o.k) });
+  }
+
+  // dots or classic, light or dark void: uniforms and material swaps only
+  applyLook() {
+    const dark = this.voidMode !== 'light', cl = this.classic;
+    this.voidCol.set(cl ? '#E9DDF5' : dark ? '#210B2C' : '#FBF3EE');
+    this.u.uFogCol.value.copy(this.voidCol);
+    this.u.uClassic.value = cl ? 1 : 0;
+    this.sizeK = cl ? 1 : this.phone ? 1.35 : 1.55; // dots alone have to close up the surface without a backing
+    this.u.uHaze.value = cl ? 0.65 : dark ? 0.5 : 0.55;
+    if (this.hu) { this.hu.uClassic.value = cl ? 1 : 0; this.hu.uFogCol.value.set(cl ? '#1E1430' : '#210B2C'); }
+    this.hallVoid = new THREE.Color(cl ? '#140C20' : '#210B2C');
+    for (const m of [...(this.meshes || []), ...(this.hallMeshes || [])]) if (m.userData.matDots) m.material = cl ? m.userData.matClassic : m.userData.matDots;
+    const cu = this.post.comp.uniforms;
+    cu.uVig.value = cl ? 0.35 : dark ? 0.4 : 0.14;
+    this.post.bright.uniforms.uThresh.value = !cl && !dark ? 1.15 : 0.95;
+    document.body.classList.toggle('void-light', !cl && !dark);
   }
 
   async init() {
@@ -87,6 +125,7 @@ class Walk {
     const apt = buildApartment(root, colliders);
     this.objs = apt.objs; this.spots = apt.spots; this.lemonObjs = apt.lemons;
     this.colliders = colliders;
+    this.initReveal();
     this.scene.add(root);
     root.updateMatrixWorld(true);
     this.snapshot();
@@ -142,7 +181,9 @@ class Walk {
     // sun shadow, baked once into each point
     const shadowAt = bakeShadow(this.r, this.scene, meshes, this.u.uSunDir.value, this.phone ? 1024 : 2048);
     const light = lightFns(shadowAt, colliders, H);
-    const keep = makeKeep(colliders);
+    const keep0 = makeKeep(colliders), solid = makeSolids(this.root);
+    const keep = (p, n, m) => keep0(p, n, m) && (m.userData.look.own || !solid(p, m));
+    for (const m of meshes) m.userData.cls = classOf(m);
     const perM2 = this.budget / weightedArea(meshes, keep);
     this.keep = keep; this.lightFn = light; this.perM2 = perM2;
     this.baseSize = 1.05 / Math.sqrt(perM2);
@@ -154,6 +195,7 @@ class Walk {
       return this.groupU[key];
     };
     let total = 0, t = performance.now();
+    const chunks = new Map(); // static dots, merged per room and class
     for (const m of meshes) {
       if (performance.now() - t > (this.mode === "prologue" ? 10 : 40)) { await new Promise((r) => setTimeout(r, 0)); t = performance.now(); }
       const lk = m.userData.look, key = m.userData.spot || (m.userData.lemonId && `lemon:${m.userData.lemonId}`);
@@ -161,12 +203,30 @@ class Walk {
       if (lk.own) { const base = mat; mat = base.clone(); mat.uniforms = { ...base.uniforms, uGlow: { value: 0 }, uOpacity: { value: lk.fade ? 0 : 1 } }; }
       const pts = sampleMesh(m, perM2, mat, light, keep);
       total += pts.userData.count;
-      m.userData.pts = pts;
+      m.userData.ptsMat = mat;
       if (lk.fade) { mat.depthTest = false; pts.renderOrder = 4; } // silhouettes show through the frosted curtain
-      // dim solid surfaces behind the points (glass, glowing and fading parts stay points only)
-      if (lk.emissive < 0.3 && !lk.own && lk.kind !== 'glass') m.material = makeBackingMaterial(lk.color, this.u, lk.side === 2 ? THREE.DoubleSide : THREE.FrontSide);
+      // the meshes themselves: dim solid surfaces (classic) or depth only (dots)
+      const side = lk.side === 2 ? THREE.DoubleSide : THREE.FrontSide;
+      const backed = lk.emissive < 0.3 && !lk.own && lk.kind !== 'glass';
+      m.userData.matClassic = backed ? makeBackingMaterial(lk.color, this.u, side) : m.material;
+      m.userData.matDots = lk.fade ? m.material : depthMaterial(side);
+      m.material = this.classic ? m.userData.matClassic : m.userData.matDots;
+      m.renderOrder = -1; // surfaces first, so a dot behind a nearer surface never shows through
+      if (!key && !lk.own && !lk.fade && !m.userData.anim) {
+        m.userData.pts = null;
+        const bb = new THREE.Box3().setFromObject(m), c = bb.getCenter(V);
+        const ck = `${roomOf(c.x, c.z)}|${m.userData.cls}`;
+        (chunks.get(ck) || chunks.set(ck, []).get(ck)).push(pts);
+      } else m.userData.pts = pts;
+    }
+    this.chunks = [];
+    for (const [ck, items] of chunks) {
+      const c = mergePoints(items, this.mat); c.name = ck;
+      for (const p of items) { p.parent.remove(p); p.geometry.dispose(); }
+      this.root.add(c); this.chunks.push(c);
     }
     this.total = total;
+    this.applyLook();
   }
 
   // ---------------------------------------------------------------- prologue
@@ -190,9 +250,16 @@ class Walk {
       const lk = m.userData.look;
       let mat = hm;
       if (lk.own) { mat = hm.clone(); mat.uniforms = { ...hu, uGlow: { value: 0 }, uOpacity: { value: 1 } }; }
+      m.userData.cls = lk.kind === 'wall' || lk.kind === 'floor' || lk.kind === 'ceil' ? 'surf' : 'key';
+      m.userData.room = 0;
       m.userData.pts = sampleMesh(m, perM2, mat, light);
-      if (lk.emissive < 0.3 && !lk.own && lk.kind !== 'glass') m.material = makeBackingMaterial(lk.color, hu);
+      m.userData.ptsMat = mat;
+      m.userData.matClassic = lk.emissive < 0.3 && !lk.own && lk.kind !== 'glass' ? makeBackingMaterial(lk.color, hu) : m.material;
+      m.userData.matDots = depthMaterial();
+      m.renderOrder = -1;
     }
+    this.hallMeshes = meshes;
+    this.applyLook();
     this.hallLights = H0.lights.map(([x, y, z, range, col]) => ({ p: new THREE.Vector3(x, y, z), range, col: new THREE.Color(col) }));
   }
 
@@ -269,6 +336,7 @@ class Walk {
     audio.play('whoosh');
     const w = this.walker; w.pos.set(START.x, START.z); w.yaw = START.yaw; w.pitch = -0.04; w.update(0.016);
     this.u.uGlobalFade.value = 1;
+    gsap.delayedCall(0.6, () => this.reveal('living'));
     gsap.delayedCall(1.2, () => document.body.classList.remove('is-night'));
     const cu = this.post.comp.uniforms;
     const done = () => { cu.uWipe.value = -1; this.enterWalk(); };
@@ -527,6 +595,7 @@ class Walk {
   goRoom(id) {
     if (this.mode !== 'walk') return;
     const r = ROOM_POSES[id], w = this.walker;
+    this.reveal(id);
     this.mode = 'glide'; w.enabled = false;
     const to = { x: r.x, z: r.z, yaw: r.yaw };
     const done = () => { this.mode = 'walk'; w.enabled = true; };
@@ -576,6 +645,7 @@ class Walk {
   async openSpot(id) {
     if (this.mode !== 'walk') return;
     const spot = this.spots[id];
+    this.reveal(roomOf(spot.view.look[0], spot.view.look[2]));
     if (id === 'c7' && !state.mirrorOpen()) {
       audio.play('locked');
       this.hint(ui.mirrorLocked, 3600);
@@ -636,7 +706,7 @@ class Walk {
     const near = [];
     let wa = 0;
     for (const m of this.meshes) {
-      const base = m.userData.pts?.material; if (!base) continue;
+      const base = m.userData.ptsMat; if (!base) continue;
       m.geometry.boundingSphere || m.geometry.computeBoundingSphere();
       sph.copy(m.geometry.boundingSphere).applyMatrix4(m.matrixWorld);
       if (sph.center.distanceTo(center) > R + sph.radius) continue;
@@ -647,7 +717,7 @@ class Walk {
     const cap = this.phone ? 22000 : 42000;
     k = Math.max(1.5, Math.min(k, cap / (this.perM2 * wa)));
     for (const m of near) {
-      const base = m.userData.pts.material;
+      const base = m.userData.ptsMat;
       if (!mats.has(base)) { const dm = base.clone(); dm.uniforms = { ...base.uniforms, uHoleMode: { value: -1 } }; mats.set(base, dm); }
       const km = m.userData.look.density >= 12 ? Math.min(k, 1.5) : k; // tiny dense things are fine already
       const pts = sampleMesh(m, this.perM2 * km, mats.get(base), this.lightFn, keepIn);
@@ -934,13 +1004,13 @@ class Walk {
       const sway = motion * 0.012;
       hc.position.set(c.x + Math.sin(this.clock * 0.21) * sway, c.y + Math.sin(this.clock * 0.17 + 1) * sway * 0.5, c.z);
       hc.lookAt(c.x * 0.3, c.ly, -3); hc.updateMatrixWorld();
-      hu.uSize.value = this.hallSize / Math.sqrt(this.density);
+      hu.uSize.value = this.hallSize * this.sizeK / Math.sqrt(this.density);
       const L = this.hallLights.map((l) => ({ l, d: l.p.distanceTo(hc.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
       hu.uNL.value = L.length;
       L.forEach(({ l }, i) => { hu.uLPos.value[i].set(l.p.x, l.p.y, l.p.z, l.range); hu.uLCol.value[i].set(l.col.r, l.col.g, l.col.b, 0); });
     }
     if (apt) {
-      if (mode === 'walk' || mode === 'glide') this.walker.update(dt);
+      if (mode === 'walk' || mode === 'glide') { this.walker.update(dt); if (this.frame % 10 === 0) this.reveal(roomOf(this.cam.position.x, this.cam.position.z)); }
       else { this.walker.smVel.multiplyScalar(0.9); this.walker.yawVel *= 0.9; this.walker.rest(); }
       if (mode !== 'dawn') this.ambience();
       const w = innerWidth, h = innerHeight;
@@ -952,24 +1022,31 @@ class Walk {
       const L = this.lights.filter((l) => l.k > 0.01).map((l) => ({ l, d: l.p.distanceTo(this.cam.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
       u.uNL.value = L.length;
       L.forEach(({ l }, i) => { u.uLPos.value[i].set(l.p.x, l.p.y, l.p.z, l.range); u.uLCol.value[i].set(l.col.r * l.k, l.col.g * l.k, l.col.b * l.k, l.zone); });
-      u.uSize.value = this.baseSize / Math.sqrt(this.density);
+      u.uSize.value = this.baseSize * this.sizeK / Math.sqrt(this.density);
       this.highlight();
       this.chTick?.(this.clock, dt);
       if (this.clock > (this.nextGlint ??= 6)) { this.nextGlint = this.clock + 9 + Math.random() * 2; this.glint(); }
     }
     const r = this.r;
-    const drawHall = () => { r.setClearColor(NIGHT, 1); r.clear(); r.render(this.hscene, this.hcam); };
-    const drawApt = () => { r.setClearColor(DAY, 1); r.clear(); r.render(this.scene, this.cam); };
+    const drawHall = () => { r.setClearColor(this.hallVoid, 1); r.clear(); r.render(this.hscene, this.hcam); };
+    const drawApt = () => { r.setClearColor(this.voidCol, 1); r.clear(); r.render(this.scene, this.cam); };
     if (mode === 'dawn') {
       const rt = this.post.wipeTarget();
       r.setRenderTarget(rt); drawHall();
       this.post.render(drawApt, this.clock, rt.texture);
     } else if (hall) this.post.render(drawHall, this.clock);
     else if (apt) this.post.render(drawApt, this.clock);
-    else this.post.render(() => { r.setClearColor(DAY, 1); r.clear(); }, this.clock);
+    else this.post.render(() => { r.setClearColor(this.voidCol, 1); r.clear(); }, this.clock);
     if (mode === 'walk' || mode === 'prologue') this.adapt(dt);
     if (this.dbgText && this.frame % 20 === 0) this.dbgText.textContent = `${Math.round(1 / Math.max(dt, 1e-3))} fps · ${Math.round((hall ? 0 : this.total || 0) * this.density / 1000)}k pts · dpr ${this.dpr} · ${mode}`;
   }
+}
+
+// size class of a mesh: surfaces, key objects (chapter things and lemons), props
+function classOf(m) {
+  const k = m.userData.look.kind;
+  if (k === 'wall' || k === 'floor' || k === 'ceil' || k === 'glass') return 'surf';
+  return m.userData.spot || m.userData.lemonId ? 'key' : 'prop';
 }
 
 function medalSVG() {

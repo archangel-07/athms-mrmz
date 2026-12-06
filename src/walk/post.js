@@ -36,11 +36,11 @@ export class Post {
         tSrc: { value: null }, tBloom: { value: null }, tWipe: { value: null }, uWipe: { value: -1 }, uBloom: { value: 0.85 },
         uShadow: { value: new THREE.Color('#55286F') }, uHigh: { value: new THREE.Color('#FBF3EE') }, uGrade: { value: 1 },
         uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uExposure: { value: 1.12 },
-        uFront: { value: new THREE.Color('#E9A8B8') }, uGold: { value: new THREE.Color('#C9A24B') },
+        uFront: { value: new THREE.Color('#E9A8B8') }, uGold: { value: new THREE.Color('#C9A24B') }, uVig: { value: 0.35 },
       },
       vertexShader: quadVS,
       fragmentShader: /* glsl */`
-        uniform sampler2D tSrc, tBloom, tWipe; uniform float uWipe, uBloom, uGrade, uTime, uExposure;
+        uniform sampler2D tSrc, tBloom, tWipe; uniform float uWipe, uBloom, uGrade, uTime, uExposure, uVig;
         uniform vec3 uShadow, uHigh, uFront, uGold; uniform vec2 uRes; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -65,7 +65,7 @@ export class Post {
             c = mix(other, c, m);
             c = mix(c, mix(uGold, uFront, 0.55) * 1.1, front * 0.75);
           }
-          vec2 q = vUv - 0.5; c *= 1.0 - dot(q, q) * 0.35;
+          vec2 q = vUv - 0.5; c *= 1.0 - dot(q, q) * uVig;
           c += (h(vUv * uRes + uTime) - 0.5) * 0.018;
           gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
         }`,

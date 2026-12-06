@@ -114,7 +114,7 @@ export function buildApartment(root, colliders) {
   add('bed', P.bed(), 1.7, 0, 1.25); fp(0.84, 0.12, 2.56, 2.33);
   add('mei', P.mei(), 1.35, 0.625, 0.95, 0.15);
   add('spidey', P.spidey(), 2.0, 0.625, 0.95, -0.2);
-  const rose = add('rose', P.rose(), 1.68, 0.64, 1.15); rose.visible = false;
+  const rose = add('rose', P.rose(), 1.68, 0.64, 1.15); rose.visible = false; rose.traverse((o) => { o.userData.anim = true; }); // drops in during chapter 4
   add('basket', P.basket(), 1.35, 0, 2.62); fp(1.15, 2.42, 1.55, 2.82);
   add('letterboard', P.letterboard(), 1.9, 0, 2.6, -0.12); fp(1.75, 2.48, 2.05, 2.72);
   add('nightstand', P.nightstand(), 2.85, 0, 0.32); fp(2.58, 0.08, 3.12, 0.56);
@@ -210,6 +210,41 @@ export function makeKeep(colliders) {
       if (d < 0.1 && (!n || (n.x * ex + n.z * ez) / Math.max(d, 1e-4) > 0.5)) return false;
     }
     return true;
+  };
+}
+
+// Dots that would sit inside something solid: inside a wall, or inside another
+// prop's box where two props touch (the oven against a cabinet). Boxes are tested
+// in their own space, shrunk by 3 mm so faces that only touch keep their dots.
+export function makeSolids(root) {
+  const top = (o) => { while (o.parent && o.parent !== root) o = o.parent; return o; };
+  const boxes = [], cell = 0.5, grid = new Map();
+  root.updateMatrixWorld(true);
+  root.traverse((m) => {
+    if (!m.isMesh || !m.geometry.parameters || m.geometry.parameters.width == null) return;
+    const lk = m.userData.look;
+    if (lk.own || lk.fade || m.userData.lemonId || m.userData.anim) return;
+    const { width: w, height: h, depth: d } = m.geometry.parameters, e = 0.003;
+    if (Math.min(w, h, d) < 0.02) return; // thin panels hide nothing
+    const b = { m, top: top(m), inv: m.matrixWorld.clone().invert(), hx: w / 2 - e, hy: h / 2 - e, hz: d / 2 - e };
+    const bb = new THREE.Box3().setFromObject(m);
+    for (let x = Math.floor(bb.min.x / cell); x <= Math.floor(bb.max.x / cell); x++)
+      for (let z = Math.floor(bb.min.z / cell); z <= Math.floor(bb.max.z / cell); z++) {
+        const k = x * 1000 + z; (grid.get(k) || grid.set(k, []).get(k)).push(b);
+      }
+    boxes.push(b);
+  });
+  const q = new THREE.Vector3();
+  const tops = new WeakMap();
+  return (p, mesh) => {
+    let t = tops.get(mesh); if (!t) { t = top(mesh); tops.set(mesh, t); }
+    const l = grid.get(Math.floor(p.x / cell) * 1000 + Math.floor(p.z / cell)); if (!l) return false;
+    for (const b of l) {
+      if (b.top === t) continue;
+      q.copy(p).applyMatrix4(b.inv);
+      if (Math.abs(q.x) < b.hx && Math.abs(q.y) < b.hy && Math.abs(q.z) < b.hz) return true;
+    }
+    return false;
   };
 }
 

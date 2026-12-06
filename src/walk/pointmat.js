@@ -1,12 +1,19 @@
 // The one material every point cloud shares. Points are lit per point (baked sun
-// + AO, sky/ground fill, a few practical lights per zone, emissive), drift with
-// their category, ripple from taps, and fade into haze with distance.
+// + AO, sky/ground fill, a few practical lights per zone, emissive), move with
+// their music group, ripple from taps, and fade into the void's haze with distance.
+//
+// Two looks from one program (switched by uniforms, never a recompile):
+//   dots  - the default: crisp opaque dots are the whole scene, the meshes only
+//           write depth (so near dots hide far ones), the background is a void
+//   classic (?classic=1) - the round 2 look: soft discs over dim solid surfaces
 import * as THREE from 'three';
 
 export const MAX_LIGHTS = 6;
+// music groups, picked per dot at bake time from a hash of its position
+export const GROUP = { regular: 0, light: 1, heavyV: 2, heavyH: 3, camera: 4 };
 
-// The surfaces themselves, drawn dim and flat behind the points, so gaps between
-// dots read as the same surface in shadow instead of empty space.
+// The surfaces themselves, drawn dim and flat behind the points (classic look only),
+// so gaps between dots read as the same surface in shadow instead of empty space.
 export function makeBackingMaterial(color, u, side = THREE.FrontSide) {
   return new THREE.ShaderMaterial({ side,
     uniforms: { uColor: { value: new THREE.Color(color) }, uFogCol: u.uFogCol, uFogNear: u.uFogNear, uFogFar: u.uFogFar, uGlobalFade: u.uGlobalFade, uSky: u.uSky, uGround: u.uGround, uFill: u.uFill },
@@ -19,6 +26,12 @@ export function makeBackingMaterial(color, u, side = THREE.FrontSide) {
   });
 }
 
+// The invisible depth layer of the dots look: every mesh writes depth only.
+const depthMats = {};
+export function depthMaterial(side = THREE.FrontSide) {
+  return (depthMats[side] ||= new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 6 }));
+}
+
 export function makePointMaterial() {
   const u = {
     uTime: { value: 0 }, uClock: { value: 0 }, uMotion: { value: 1 },
@@ -28,46 +41,74 @@ export function makePointMaterial() {
     uLPos: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4()) },
     uLCol: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4()) },
     uNL: { value: 0 },
-    uCamVel: { value: new THREE.Vector3() }, uCamRight: { value: new THREE.Vector3(1, 0, 0) }, uYawVel: { value: 0 },
-    uMusic: { value: new THREE.Vector4() },
+    uCamVel: { value: new THREE.Vector3() }, uCamRight: { value: new THREE.Vector3(1, 0, 0) }, uYawVel: { value: 0 }, uPitchVel: { value: 0 },
+    uMusic: { value: new THREE.Vector4() }, // x bass level, y light (mids + treble, smoothed), z loudness (smoothed), w music on (0..1)
+    uKick: { value: new THREE.Vector2() }, // heavy dots: x vertical impulse, y horizontal impulse (they take turns)
+    uStrength: { value: 1 }, // master music reactivity (debug panel only)
     uRip: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -99, 0, -99)) },
-    uFogCol: { value: new THREE.Color('#E9DDF5') }, uFogNear: { value: 4 }, uFogFar: { value: 13 },
+    uFogCol: { value: new THREE.Color('#E9DDF5') }, uFogNear: { value: 4 }, uFogFar: { value: 13 }, uHaze: { value: 0.65 },
     uPulse: { value: 0 }, uGlobalFade: { value: 1 }, uGlow: { value: 0 }, uOpacity: { value: 1 },
     // close-ups: a finer layer of points inside a sphere replaces the coarse one (mode 1 coarse, -1 fine)
     uHole: { value: new THREE.Vector4(0, 0, 0, 0) }, uHoleMode: { value: 1 },
+    // look: 0 dots, 1 classic; dot size multiplier (setting); how size falls with distance
+    uClassic: { value: 0 }, uDotScale: { value: 1 }, uDistK: { value: 0.78 }, uRef: { value: 2.6 },
+    // rooms gather into place the first time she walks in (bedroom, bath, kitchen, living)
+    uReveal: { value: new THREE.Vector4(1, 1, 1, 1) },
   };
   const m = new THREE.ShaderMaterial({
     uniforms: u,
     transparent: false, depthWrite: true, depthTest: true, alphaToCoverage: true,
     vertexShader: /* glsl */`
-      attribute vec4 aA; // sun, ao, rnd, cat
-      attribute vec3 aB; // emissive, zone, size
+      attribute vec4 aA; // sun, ao, rank (also the seed), music group
+      attribute vec3 aB; // emissive, light zone, size
+      attribute vec4 aC; // room, second seed, excursion distance (m), excursion period (0..1)
       attribute vec3 color;
-      uniform float uTime, uClock, uMotion, uDensity, uSize, uProj, uMaxPx, uFill, uYawVel, uFogNear, uFogFar, uPulse, uGlobalFade, uGlow, uOpacity, uHoleMode;
-      uniform vec4 uHole;
+      uniform float uTime, uClock, uMotion, uDensity, uSize, uProj, uMaxPx, uFill, uYawVel, uPitchVel, uFogNear, uFogFar, uHaze, uPulse, uGlobalFade, uGlow, uOpacity, uHoleMode;
+      uniform float uStrength, uClassic, uDotScale, uDistK, uRef;
+      uniform vec4 uHole, uReveal;
+      uniform vec2 uKick;
       uniform vec3 uSunDir, uSunCol, uSky, uGround, uCamVel, uCamRight, uFogCol;
       uniform vec4 uLPos[${MAX_LIGHTS}], uLCol[${MAX_LIGHTS}];
       uniform int uNL;
       uniform vec4 uMusic, uRip[4];
-      varying vec3 vCol; varying float vA;
+      varying vec3 vCol; varying float vA; varying float vPx;
+      vec3 h3(float s) { return fract(sin(vec3(s * 127.1, s * 269.5 + 3.1, s * 419.2 + 7.7)) * 43758.5453); }
+      void off() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vA = 0.0; }
       void main() {
-        float rnd = aA.z;
-        if (rnd > uDensity) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+        float rnd = aA.z, s2 = aC.y, grp = aA.w;
         vec4 wp = modelMatrix * vec4(position, 1.0);
+        float dCam = distance(wp.xyz, cameraPosition);
+        // density setting, and beyond 12 m only the low ranks draw (fixed ranks: no popping)
+        if (rnd > uDensity * min(1.0, pow(12.0 / max(dCam, 0.01), 2.0))) { off(); return; }
         float inside = 1.0 - smoothstep(uHole.w - 0.15, uHole.w, distance(wp.xyz, uHole.xyz));
         float hole = uHoleMode > 0.0 ? 1.0 - inside : inside;
-        if (hole < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+        if (hole < 0.01) { off(); return; }
         vec3 n = normalize(mat3(modelMatrix) * normal);
-        float cat = aA.w;
-        float sz = 1.0 + 0.1 * sin(uClock * 1.1 + rnd * 60.0) * uMotion;
-        // calm: a slow drift of a centimeter or two
-        vec3 drift = vec3(sin(uTime * 0.55 + rnd * 40.0), sin(uTime * 0.47 + rnd * 31.0 + 1.0), sin(uTime * 0.51 + rnd * 23.0 + 2.0)) * 0.011;
-        if (cat > 0.5 && cat < 1.5) { // music: bass swells and sways, treble jitters
-          drift += n * uMusic.x * 0.05 * (0.4 + rnd) + vec3(sin(uClock * 9.0 + rnd * 80.0), sin(uClock * 11.0 + rnd * 50.0), sin(uClock * 10.0 + rnd * 70.0)) * uMusic.z * 0.01;
-          sz *= 1.0 + 0.35 * uMusic.w + 0.25 * uMusic.x;
-        } else if (cat > 1.5) { // camera: trail opposite the motion, settle back
-          float dist = length(wp.xyz - cameraPosition);
-          drift -= (uCamVel * 0.07 + uCamRight * uYawVel * 0.045 * min(dist, 5.0)) * (0.35 + rnd);
+        float S = uStrength * uMusic.w;
+        float sz = 1.0;
+        float glow = 0.0;
+        vec3 drift = vec3(0.0);
+        if (grp < 0.5) { // regular: a slow, wide, floaty sway; neighbours move together
+          vec3 q = wp.xyz * 0.9 + rnd * 0.6;
+          drift = vec3(sin(uTime * 0.21 + q.y * 1.7 + q.z), sin(uTime * 0.17 + q.x * 1.3 + 2.0) * 0.7, sin(uTime * 0.19 + q.x + q.y * 1.1 + 4.0));
+          drift += vec3(sin(uTime * 0.33 + q.z * 2.3), sin(uTime * 0.29 + q.y * 2.1), sin(uTime * 0.31 + q.x * 2.7)) * 0.4;
+          drift *= 0.012 * (1.0 + 0.9 * uMusic.z * S);
+        } else if (grp < 1.5) { // light: a gentle pulse; with music it follows the mids and treble, a third of them glow
+          sz *= 1.0 + 0.12 * sin(uClock * 1.3 + rnd * 60.0) + 0.55 * uMusic.y * S;
+          if (s2 < 0.33) glow = uMusic.y * 0.9 * S;
+          drift = vec3(sin(uTime * 0.5 + rnd * 40.0), sin(uTime * 0.43 + rnd * 31.0), sin(uTime * 0.47 + rnd * 23.0)) * 0.006;
+        } else if (grp < 3.5) { // heavy: a slow excursion out and home again; bass hits kick them (vertical and horizontal take turns)
+          float per = mix(8.0, 30.0, aC.w), ph = fract(uTime / per + rnd * 7.0);
+          float e = smoothstep(0.0, 0.3, ph) * (1.0 - smoothstep(0.42, 0.78, ph));
+          float dir = s2 < 0.5 ? -1.0 : 1.0;
+          float idle = e * aC.z * (1.0 - 0.6 * uMusic.w) * dir;
+          float kick = (0.06 + aC.z * 0.35) * dir * S;
+          vec3 axis = grp < 2.5 ? vec3(0.0, 1.0, 0.0) : uCamRight;
+          drift = axis * (idle + kick * (grp < 2.5 ? uKick.x : uKick.y));
+        } else { // camera: barely moves; trails a little on turns and pans
+          float dist = min(dCam, 5.0);
+          drift = -(uCamRight * uYawVel * 0.045 + vec3(0.0, 1.0, 0.0) * uPitchVel * 0.035) * dist * (0.35 + rnd);
+          drift += vec3(sin(uTime * 0.4 + rnd * 40.0), sin(uTime * 0.37 + rnd * 31.0), 0.0) * 0.004;
         }
         // tap ripples: a ring traveling out through nearby points
         float rip = 0.0;
@@ -77,7 +118,16 @@ export function makePointMaterial() {
         }
         drift += n * rip * 0.05;
         sz *= 1.0 + rip * 0.9 + uPulse * (0.25 + 0.25 * sin(uClock * 3.0 + rnd * 6.0));
-        wp.xyz += drift * uMotion * clamp(aB.z * 1.3, 0.1, 1.0); // small, fine things drift less
+        float small = clamp(aB.z * 1.3, 0.25, 1.0); // small, fine things drift less
+        wp.xyz += drift * uMotion * (grp > 1.5 && grp < 3.5 ? 1.0 : small);
+        // the room gathers from a loose cloud the first time she enters it
+        int room = int(aC.x + 0.5);
+        float rv = room == 0 ? uReveal.x : room == 1 ? uReveal.y : room == 2 ? uReveal.z : uReveal.w;
+        float local = clamp(rv * 1.5 - rnd * 0.5, 0.0, 1.0);
+        if (local < 1.0) {
+          float k = 1.0 - local; k = k * k * (3.0 - 2.0 * k);
+          wp.xyz += ((h3(rnd + s2) - 0.5) * vec3(1.4, 1.0, 1.4) + vec3(0.0, 0.25, 0.0)) * k;
+        }
 
         // light
         float sun = aA.x, ao = aA.y;
@@ -90,24 +140,35 @@ export function makePointMaterial() {
           float att = clamp(1.0 - dl / uLPos[i].w, 0.0, 1.0); att *= att;
           L += uLCol[i].rgb * att * (0.3 + 0.7 * max(dot(n, d / dl), 0.0)) * mix(1.0, ao, 0.6);
         }
-        vec3 c = color * L * (1.0 + 0.25 * uPulse) + color * (aB.x + uGlow) * 1.6 + vec3(0.9, 0.75, 0.5) * rip * 0.25;
+        vec3 c = color * L * (1.0 + 0.25 * uPulse) + color * (aB.x + uGlow + glow) * 1.6 + vec3(0.9, 0.75, 0.5) * rip * 0.25;
         vec4 mv = viewMatrix * wp;
-        // pull each disc toward the eye by its radius so it never sinks into the surface behind it
+        // pull each dot toward the eye by its radius so it never sinks into the surface behind it
         float rad = uSize * aB.z * sz * 0.5;
         float d0 = length(mv.xyz);
         mv.xyz *= max(0.02, d0 - min(rad, 0.014)) / d0; // capped, so wall dots never cover what hangs on the wall
         float dist = -mv.z;
         float f = smoothstep(uFogNear, uFogFar, dist);
-        vCol = mix(c, uFogCol, f * 0.65);
-        vA = (1.0 - f * 0.5) * uGlobalFade * uOpacity * smoothstep(0.06, 0.2, dist) * hole;
+        vCol = mix(c, uFogCol, f * uHaze);
+        // fades go toward the void (dots stay opaque); classic fades with alpha too
+        vCol = mix(uFogCol, vCol, uGlobalFade);
+        vA = uOpacity * smoothstep(0.06, 0.2, dist) * hole * local * mix(1.0, (1.0 - f * 0.5) * uGlobalFade, uClassic);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(uSize * aB.z * sz * uProj / max(dist, 0.05), 1.0, uMaxPx);
+        // dots: size falls slower than perspective (far surfaces close into a solid, near ones open up)
+        float persp = uProj / max(dist, 0.05);
+        float soft = uProj / (pow(max(dist, 0.05), uDistK) * pow(uRef, 1.0 - uDistK));
+        float px = uSize * aB.z * sz * uDotScale * mix(soft, persp, uClassic);
+        px = clamp(px, 1.0, uMaxPx);
+        vPx = px;
+        gl_PointSize = px;
       }`,
     fragmentShader: /* glsl */`
-      varying vec3 vCol; varying float vA;
+      uniform float uClassic;
+      varying vec3 vCol; varying float vA; varying float vPx;
       void main() {
-        float d = length(gl_PointCoord - 0.5);
-        float a = smoothstep(0.5, 0.3, d) * vA;
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        // dots: a hard circle with a one pixel edge; classic: the old soft disc
+        float crisp = 1.0 - smoothstep(1.0 - 2.0 / max(vPx, 1.0), 1.0, d);
+        float a = mix(crisp, smoothstep(1.0, 0.6, d), uClassic) * vA;
         if (a < 0.03) discard;
         gl_FragColor = vec4(vCol, a);
       }`,
