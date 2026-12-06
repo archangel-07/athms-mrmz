@@ -6,15 +6,19 @@ import * as THREE from 'three';
 import { MeshSurfaceSampler } from 'three/examples/jsm/math/MeshSurfaceSampler.js';
 import { zoneOf, roomOf, ROOMS } from './world.js';
 
-// music groups by share (round 3): heavy vertical 5%, heavy horizontal 5%,
-// light 15%, regular 70%, camera 5%; picked from a hash of the dot's position
-const groupOf = (p) => {
+// music groups by share (round 4): heavy vertical 5%, heavy horizontal 5%,
+// light 15%, regular 73%, camera 2%; picked from a hash of the dot's position.
+// Key objects and characters never take heavy or camera drift (they stay whole).
+const groupOf = (p, still) => {
   const h = Math.sin(p.x * 12.9898 + p.y * 78.233 + p.z * 37.719) * 43758.5453, r = h - Math.floor(h);
-  return r < 0.05 ? 2 : r < 0.1 ? 3 : r < 0.25 ? 1 : r < 0.95 ? 0 : 4;
+  const g = r < 0.05 ? 2 : r < 0.1 ? 3 : r < 0.25 ? 1 : r < 0.98 ? 0 : 4;
+  return still && g !== 1 ? 0 : g;
 };
-// size classes: surfaces (walls, floor, ceiling), props, key objects (chapter things,
-// plushes, lemons). size = share of the standard dot; med = the class's usual density
-export const CLASS = { surf: { size: 1, med: 1 }, prop: { size: 0.6, med: 6 }, key: { size: 0.35, med: 30 } };
+// Dot density per area by class (round 4): surfaces 1x, furniture and props 1.5x,
+// key objects 3x. Every dot has the same world size in the dots look; the classic
+// look still sizes its soft discs to close up the surface (size = 1/sqrt(density)).
+export const CLASS = { surf: { d: 1 }, prop: { d: 1.5 }, key: { d: 3 } };
+const densOf = (m) => m.userData.dens ?? m.userData.look.density;
 
 // ---- tiny value noise for textures ----
 const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -163,7 +167,7 @@ export function weightedArea(meshes, keep = null) {
       for (let i = 0; i < N; i++) { sm.sample(p, n); p.applyMatrix4(m.matrixWorld); n.applyMatrix3(nm).normalize(); if (keep(p, n, m)) k++; }
       m.userData.keep = Math.max(k / N, 0.02);
     }
-    a += m.userData.area * m.userData.keep * m.userData.look.density;
+    a += m.userData.area * m.userData.keep * densOf(m);
   }
   return a;
 }
@@ -172,7 +176,8 @@ export function weightedArea(meshes, keep = null) {
 export function sampleMesh(mesh, perM2, material, light, keep = null) {
   const look = mesh.userData.look;
   const kf = mesh.userData.keep ?? 1;
-  const n = Math.max(12, Math.round(mesh.userData.area * kf * look.density * perM2));
+  const dens = densOf(mesh);
+  const n = Math.max(12, Math.round(mesh.userData.area * kf * dens * perM2));
   const edgeSegs = [];
   if (look.edges) {
     const eg = new THREE.EdgesGeometry(mesh.geometry, 28);
@@ -184,13 +189,13 @@ export function sampleMesh(mesh, perM2, material, light, keep = null) {
     }
     eg.dispose();
   }
-  const edgeSpacing = 0.022 / Math.sqrt(Math.min(2.5, look.density));
+  const edgeSpacing = 0.022 / Math.sqrt(Math.min(2.5, dens));
   let ne = 0; for (const [a, b] of edgeSegs) ne += Math.max(1, Math.floor(a.distanceTo(b) / edgeSpacing));
   const total = n + ne;
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
   const aA = new Float32Array(total * 4), aB = new Float32Array(total * 3), aC = new Float32Array(total * 4);
-  const C = CLASS[mesh.userData.cls] || CLASS.prop, room0 = mesh.userData.room;
-  const sizeK = C.size * Math.pow(C.med / look.density, 0.35);
+  const room0 = mesh.userData.room, still = mesh.userData.cls === 'key';
+  const sizeK = 1 / Math.sqrt(dens); // classic only
   const sampler = mesh.userData.sampler || new MeshSurfaceSampler(mesh).build(); delete mesh.userData.sampler;
   const base = new THREE.Color(look.color);
   const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
@@ -205,30 +210,33 @@ export function sampleMesh(mesh, perM2, material, light, keep = null) {
     col.set([tmpC.r * k, tmpC.g * k, tmpC.b * k], i * 3);
     const L = light(wp, wn);
     const r = Math.random(), a = Math.random();
-    aA.set([L.sun, L.ao, r, groupOf(wp)], i * 4);
+    aA.set([L.sun, L.ao, r, groupOf(wp, still)], i * 4);
     aB.set([look.emissive, zoneOf(wp.x, wp.z), (edge ? 0.55 : 1) * sizeK], i * 3);
-    aC.set([room0 ?? ROOMS[roomOf(wp.x, wp.z)], Math.random(), 0.02 + 0.3 * a * a * a, Math.random()], i * 4);
+    aC.set([(room0 ?? ROOMS[roomOf(wp.x, wp.z)]) + (edge ? 10 : 0), Math.random(), 0.02 + 0.3 * a * a * a, Math.random()], i * 4);
   };
-  // even-ish spacing: reject candidates that land too close to an accepted point
+  // blue-noise spacing: dart throwing with a hard minimum distance (a Poisson disc
+  // at about 70% of the mean spacing), so dots never clump, overlap or line up
   const ws = new THREE.Vector3(); mesh.getWorldScale(ws);
-  const spacing = 1 / Math.sqrt(perM2 * look.density) / ws.x, rmin = spacing * 0.62, cell = rmin;
-  const grid = new Map(); const key = (x, y, z) => `${x}|${y}|${z}`;
+  const spacing = 1 / Math.sqrt(perM2 * dens) / ws.x, rmin = spacing * 0.7, cell = rmin, r2 = rmin * rmin;
+  const grid = new Map();
+  const key = (x, y, z) => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) | 0;
   const near = (p) => {
     const cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell), cz = Math.floor(p.z / cell);
     for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) for (let z = cz - 1; z <= cz + 1; z++) {
-      const l = grid.get(key(x, y, z)); if (l) for (const q of l) if (q.distanceToSquared(p) < rmin * rmin) return true;
+      const l = grid.get(key(x, y, z));
+      if (l) for (let j = 0; j < l.length; j += 3) { const dx = l[j] - p.x, dy = l[j + 1] - p.y, dz = l[j + 2] - p.z; if (dx * dx + dy * dy + dz * dz < r2) return true; }
     }
     return false;
   };
   let i = 0, tries = 0;
-  const maxTries = n * 4 / kf;
+  const maxTries = n * 10 / kf;
   while (i < n && tries < maxTries) {
     tries++;
     sampler.sample(tmpP, tmpN);
     if (keep) { wp.copy(tmpP).applyMatrix4(mesh.matrixWorld); wn.copy(tmpN).applyMatrix3(nm).normalize(); if (!keep(wp, wn, mesh)) continue; }
-    if (tries < maxTries * 0.87 && near(tmpP)) continue;
-    const q = tmpP.clone(), k = key(Math.floor(q.x / cell), Math.floor(q.y / cell), Math.floor(q.z / cell));
-    (grid.get(k) || grid.set(k, []).get(k)).push(q);
+    if (near(tmpP)) continue;
+    const k = key(Math.floor(tmpP.x / cell), Math.floor(tmpP.y / cell), Math.floor(tmpP.z / cell));
+    const l = grid.get(k); if (l) l.push(tmpP.x, tmpP.y, tmpP.z); else grid.set(k, [tmpP.x, tmpP.y, tmpP.z]);
     write(i++, tmpP, tmpN, false);
   }
   const filled = i;

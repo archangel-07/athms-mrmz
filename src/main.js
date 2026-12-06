@@ -4,7 +4,7 @@ import { makeLace } from './lib/lacecanvas.js';
 import { initAudio, play, setMuted, isMuted, ambientOff } from './audio/audio.js';
 import { player } from './audio/player.js';
 import { initMusicUI } from './ui/music.js';
-import { prologue } from './content/copy.js';
+import { prologue, credits } from './content/copy.js';
 
 const $ = (s) => document.querySelector(s);
 const gate = $('#gate');
@@ -22,6 +22,7 @@ const loader = $('#loader');
 const bar = loader.querySelector('.loader__bar i');
 const p3 = prologue[3];
 loader.querySelector('.loader__line').textContent = p3.slice(p3.indexOf('It took'));
+loader.querySelector('.loader__credits').textContent = credits;
 const loaderLace = makeLace(loader, { theme: 'dark', layout: 'page', draw: true, dur: 3200 });
 let shown = 0;
 const progress = (k) => { shown = Math.max(shown, k); bar.style.transform = `scaleX(${shown.toFixed(3)})`; };

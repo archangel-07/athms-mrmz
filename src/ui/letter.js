@@ -1,6 +1,6 @@
 // The night letter: Angelo's words, line by line, on a quiet lace page.
 import gsap from 'gsap';
-import { ui, credits } from '../content/copy.js';
+import { ui } from '../content/copy.js';
 import { letterLines } from './textview.js';
 import { lace } from '../lib/lace.js';
 import { reduced } from '../lib/motion.js';
@@ -12,12 +12,11 @@ export function openLetter() {
     wrap.className = 'letter'; wrap.setAttribute('aria-label', 'A letter');
     wrap.innerHTML = `<div class="letter__page"><div class="letter__lines" aria-live="polite"></div>
       <div class="letter__foot"><button type="button" class="btn btn--red letter__yes" hidden>${ui.finalButton}</button>
-      <p class="credits">${credits}</p></div></div>`;
+</div></div>`;
     document.getElementById('app').append(wrap);
     const page = wrap.querySelector('.letter__page');
     const box = wrap.querySelector('.letter__lines');
     const yes = wrap.querySelector('.letter__yes');
-    const cr = wrap.querySelector('.credits'); cr.style.opacity = 0;
     lace(page, { night: true, dur: 1600 });
     const lines = letterLines();
     const ps = lines.map((l) => {
@@ -36,7 +35,6 @@ export function openLetter() {
       } else {
         yes.hidden = false;
         requestAnimationFrame(() => yes.classList.add('is-in'));
-        gsap.to(cr, { opacity: 1, duration: 1.2, delay: 0.6 });
         wrap.removeEventListener('click', skip);
         setTimeout(() => yes.focus({ preventScroll: true }), 400);
       }

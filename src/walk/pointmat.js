@@ -58,8 +58,8 @@ export function makePointMaterial() {
     uPulse: { value: 0 }, uGlobalFade: { value: 1 }, uGlow: { value: 0 }, uOpacity: { value: 1 },
     // close-ups: a finer layer of points inside a sphere replaces the coarse one (mode 1 coarse, -1 fine)
     uHole: { value: new THREE.Vector4(0, 0, 0, 0) }, uHoleMode: { value: 1 },
-    // look: 0 dots, 1 classic; dot size multiplier (setting); how size falls with distance
-    uClassic: { value: 0 }, uDotScale: { value: 1 }, uDistK: { value: 0.78 }, uRef: { value: 2.6 },
+    // look: 0 dots, 1 classic; dot size multiplier (setting); close-up layers' finer dots; smallest dot (px)
+    uClassic: { value: 0 }, uDotScale: { value: 1 }, uSizeMul: { value: 1 }, uMinPx: { value: 1.5 },
     // rooms gather into place the first time she walks in (bedroom, bath, kitchen, living)
     uReveal: { value: new THREE.Vector4(1, 1, 1, 1) },
   };
@@ -72,7 +72,7 @@ export function makePointMaterial() {
       attribute vec4 aC; // room, second seed, excursion distance (m), excursion period (0..1)
       attribute vec3 color;
       uniform float uTime, uClock, uMotion, uDensity, uSize, uProj, uMaxPx, uFill, uYawVel, uPitchVel, uFogNear, uFogFar, uHaze, uPulse, uGlobalFade, uGlow, uOpacity, uHoleMode;
-      uniform float uStrength, uClassic, uDotScale, uDistK, uRef;
+      uniform float uStrength, uClassic, uDotScale, uSizeMul, uMinPx;
       uniform vec4 uHole, uReveal;
       uniform vec2 uKick;
       uniform vec3 uSunDir, uSunCol, uSky, uGround, uCamVel, uCamRight, uFogCol;
@@ -86,8 +86,8 @@ export function makePointMaterial() {
         float rnd = aA.z, s2 = aC.y, grp = aA.w;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float dCam = distance(wp.xyz, cameraPosition);
-        // density setting, and beyond 12 m only the low ranks draw (fixed ranks: no popping)
-        if (rnd > uDensity * min(1.0, pow(12.0 / max(dCam, 0.01), 2.0))) { off(); return; }
+        // density setting (fixed ranks: no popping); outline dots are for the classic look only
+        if (rnd > uDensity || (aC.x > 9.5 && uClassic < 0.5)) { off(); return; }
         float inside = 1.0 - smoothstep(uHole.w - 0.15, uHole.w, distance(wp.xyz, uHole.xyz));
         float hole = uHoleMode > 0.0 ? 1.0 - inside : inside;
         if (hole < 0.01) { off(); return; }
@@ -103,7 +103,7 @@ export function makePointMaterial() {
           drift *= 0.012 * (1.0 + 0.9 * uMusic.z * S);
         } else if (grp < 1.5) { // light: a gentle pulse; with music it follows the mids and treble, a third of them glow
           sz *= 1.0 + 0.12 * sin(uClock * 1.3 + rnd * 60.0) + 0.55 * uMusic.y * S;
-          if (s2 < 0.33) glow = uMusic.y * 0.9 * S;
+          if (s2 < 0.125) glow = uMusic.y * 0.9 * S; // one in eight glows, the rest only pulse
           drift = vec3(sin(uTime * 0.5 + rnd * 40.0), sin(uTime * 0.43 + rnd * 31.0), sin(uTime * 0.47 + rnd * 23.0)) * 0.006;
         } else if (grp < 3.5) { // heavy: a slow excursion out and home again; bass hits kick them (vertical and horizontal take turns)
           float per = mix(8.0, 30.0, aC.w), ph = fract(uTime / per + rnd * 7.0);
@@ -129,7 +129,7 @@ export function makePointMaterial() {
         float small = clamp(aB.z * 1.3, 0.25, 1.0); // small, fine things drift less
         wp.xyz += drift * uMotion * (grp > 1.5 && grp < 3.5 ? 1.0 : small);
         // the room gathers from a loose cloud the first time she enters it
-        int room = int(aC.x + 0.5);
+        int room = int(mod(aC.x, 10.0) + 0.5);
         float rv = room == 0 ? uReveal.x : room == 1 ? uReveal.y : room == 2 ? uReveal.z : uReveal.w;
         float local = clamp(rv * 1.5 - rnd * 0.5, 0.0, 1.0);
         if (local < 1.0) {
@@ -151,7 +151,8 @@ export function makePointMaterial() {
         vec3 c = color * L * (1.0 + 0.25 * uPulse) + color * (aB.x + uGlow + glow) * 1.6 + vec3(0.9, 0.75, 0.5) * rip * 0.25;
         vec4 mv = viewMatrix * wp;
         // pull each dot toward the eye by its radius so it never sinks into the surface behind it
-        float rad = uSize * aB.z * sz * 0.5;
+        float ks = mix(1.0, aB.z, uClassic); // dots: one world size for all; classic: by density
+        float rad = uSize * ks * sz * 0.5;
         float d0 = length(mv.xyz);
         mv.xyz *= max(0.02, d0 - min(rad, 0.014)) / d0; // capped, so wall dots never cover what hangs on the wall
         float dist = -mv.z;
@@ -159,13 +160,11 @@ export function makePointMaterial() {
         vCol = mix(c, uFogCol, f * uHaze);
         // fades go toward the void (dots stay opaque); classic fades with alpha too
         vCol = mix(uFogCol, vCol, uGlobalFade);
-        vA = uOpacity * smoothstep(0.06, 0.2, dist) * hole * mix(0.55, 1.0, local) * mix(1.0, (1.0 - f * 0.5) * uGlobalFade, uClassic);
+        vA = mix(0.9, 1.0, uClassic) * uOpacity * smoothstep(0.06, 0.2, dist) * hole * mix(0.55, 1.0, local) * mix(1.0, (1.0 - f * 0.5) * uGlobalFade, uClassic);
         gl_Position = projectionMatrix * mv;
-        // dots: size falls slower than perspective (far surfaces close into a solid, near ones open up)
-        float persp = uProj / max(dist, 0.05);
-        float soft = uProj / (pow(max(dist, 0.05), uDistK) * pow(uRef, 1.0 - uDistK));
-        float px = uSize * aB.z * sz * uDotScale * mix(soft, persp, uClassic);
-        px = clamp(px, 1.0, uMaxPx);
+        // plain perspective: one world size, so near dots are open and far ones dense
+        float px = uSize * ks * sz * uDotScale * mix(uSizeMul, 1.0, uClassic) * uProj / max(dist, 0.05);
+        px = clamp(px, uMinPx, uMaxPx);
         vPx = px;
         gl_PointSize = px;
       }`,

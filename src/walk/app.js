@@ -8,7 +8,7 @@ import { Howler } from 'howler';
 import { buildShell, buildApartment, makeKeep, makeSolids, ROOM_POSES, LIGHTS, H, roomOf, ROOMS } from './world.js';
 import * as audio from '../audio/audio.js';
 import { makePointMaterial, makeBackingMaterial, depthMaterial, MAX_LIGHTS } from './pointmat.js';
-import { sampleMesh, weightedArea, bakeShadow, lightFns, mergePoints } from './points.js';
+import { sampleMesh, weightedArea, bakeShadow, lightFns, mergePoints, CLASS } from './points.js';
 import { Post } from './post.js';
 import { Walker } from './controls.js';
 import { buildHall, HALL } from './hall.js';
@@ -127,7 +127,6 @@ class Walk {
     this.voidCol.set(cl ? '#E9DDF5' : dark ? '#210B2C' : '#FBF3EE');
     this.u.uFogCol.value.copy(this.voidCol);
     this.u.uClassic.value = cl ? 1 : 0;
-    this.sizeK = cl ? 1 : this.phone ? 1.35 : 1.55; // dots alone have to close up the surface without a backing
     this.u.uHaze.value = cl ? 0.65 : dark ? 0.5 : 0.55;
     if (this.hu) { this.hu.uClassic.value = cl ? 1 : 0; this.hu.uFogCol.value.set(cl ? '#1E1430' : '#210B2C'); }
     this.hallVoid = new THREE.Color(cl ? '#140C20' : '#210B2C');
@@ -294,7 +293,7 @@ class Walk {
     const light = lightFns(shadowAt, colliders, H);
     const keep0 = makeKeep(colliders), solid = makeSolids(this.root);
     const keep = (p, n, m) => keep0(p, n, m) && (m.userData.look.own || !solid(p, m));
-    for (const m of meshes) m.userData.cls = classOf(m);
+    for (const m of meshes) { m.userData.cls = classOf(m); m.userData.dens = CLASS[m.userData.cls].d; }
     const perM2 = this.budget / weightedArea(meshes, keep);
     this.keep = keep; this.lightFn = light; this.perM2 = perM2;
     this.baseSize = 1.05 / Math.sqrt(perM2);
@@ -357,6 +356,7 @@ class Walk {
     hu.uFogCol.value.set('#1E1430'); hu.uFogNear.value = 3; hu.uFogFar.value = 15;
     const meshes = []; H0.root.traverse((o) => { if (o.isMesh) meshes.push(o); });
     const light = lightFns(null, H0.colliders, HALL.h);
+    for (const m of meshes) { const k = m.userData.look.kind; m.userData.dens = CLASS[k === 'wall' || k === 'floor' || k === 'ceil' ? 'surf' : 'key'].d; }
     const perM2 = (this.phone ? 45000 : 90000) / weightedArea(meshes);
     this.hallSize = 1.05 / Math.sqrt(perM2);
     for (const m of meshes) {
@@ -364,6 +364,7 @@ class Walk {
       let mat = hm;
       if (lk.own) { mat = hm.clone(); mat.uniforms = { ...hu, uGlow: { value: 0 }, uOpacity: { value: 1 } }; }
       m.userData.cls = lk.kind === 'wall' || lk.kind === 'floor' || lk.kind === 'ceil' ? 'surf' : 'key';
+      m.userData.dens = CLASS[m.userData.cls].d;
       m.userData.room = 0;
       m.userData.pts = sampleMesh(m, perM2, mat, light);
       m.userData.ptsMat = mat;
@@ -1019,14 +1020,14 @@ class Walk {
       if (sph.center.distanceTo(center) > R + sph.radius) continue;
       weightedArea([m], keepIn);
       if (m.userData.keep < 0.03) { delete m.userData.sampler; continue; }
-      near.push(m); wa += m.userData.area * m.userData.keep * Math.min(m.userData.look.density, 12);
+      near.push(m); wa += m.userData.area * m.userData.keep * m.userData.dens;
     }
     const cap = this.phone ? 22000 : 42000;
     k = Math.max(1.5, Math.min(k, cap / (this.perM2 * wa)));
     for (const m of near) {
       const base = m.userData.ptsMat;
-      if (!mats.has(base)) { const dm = base.clone(); dm.uniforms = { ...base.uniforms, uHoleMode: { value: -1 } }; mats.set(base, dm); }
-      const km = m.userData.look.density >= 12 ? Math.min(k, 1.5) : k; // tiny dense things are fine already
+      if (!mats.has(base)) { const dm = base.clone(); dm.uniforms = { ...base.uniforms, uHoleMode: { value: -1 }, uSizeMul: { value: 1 / Math.sqrt(k) } }; mats.set(base, dm); }
+      const km = k; // finer dots, same spacing-to-size ratio as the room
       const pts = sampleMesh(m, this.perM2 * km, mats.get(base), this.lightFn, keepIn);
       if (m.userData.look.fade) pts.renderOrder = 4;
       const aB = pts.geometry.attributes.aB; for (let i = 0; i < aB.count; i++) aB.setZ(i, aB.getZ(i) / Math.sqrt(km));
@@ -1281,11 +1282,16 @@ class Walk {
     this.cam.aspect = w / h; this.cam.fov = w < h ? 72 : 62; this.cam.updateProjectionMatrix();
     this.post.setSize(w, h, this.dpr);
     this.u.uProj.value = (h * this.dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)));
-    this.u.uMaxPx.value = 30 * this.dpr;
+    // dots: one world size, 1% of the screen height at 1.5 m (14 px at 1440p nearest,
+    // about 5 px at 4 m, 2 px at 10 m)
+    this.dotW = 0.03 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2));
+    const maxPt = this.maxPt ||= Math.max(16, this.r.getContext().getParameter(this.r.getContext().ALIASED_POINT_SIZE_RANGE)[1] || 64);
+    this.u.uMaxPx.value = maxPt; this.u.uMinPx.value = 1.5 * this.dpr;
     if (this.hcam) {
       this.hcam.aspect = w / h; this.hcam.fov = w < h ? 74 : 58; this.hcam.updateProjectionMatrix();
       this.hu.uProj.value = (h * this.dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(this.hcam.fov / 2)));
-      this.hu.uMaxPx.value = 30 * this.dpr;
+      this.hu.uMaxPx.value = maxPt; this.hu.uMinPx.value = 1.5 * this.dpr;
+      this.hDotW = 0.03 * Math.tan(THREE.MathUtils.degToRad(this.hcam.fov / 2));
     }
   }
 
@@ -1345,7 +1351,7 @@ class Walk {
       const sway = motion * 0.012;
       hc.position.set(c.x + Math.sin(this.clock * 0.21) * sway, c.y + Math.sin(this.clock * 0.17 + 1) * sway * 0.5, c.z);
       hc.lookAt(c.x * 0.3, c.ly, -3); hc.updateMatrixWorld();
-      hu.uSize.value = this.hallSize * this.sizeK / Math.sqrt(this.density);
+      hu.uSize.value = this.classic ? this.hallSize / Math.sqrt(this.density) : this.hDotW;
       const L = this.hallLights.map((l) => ({ l, d: l.p.distanceTo(hc.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
       hu.uNL.value = L.length;
       L.forEach(({ l }, i) => { hu.uLPos.value[i].set(l.p.x, l.p.y, l.p.z, l.range); hu.uLCol.value[i].set(l.col.r, l.col.g, l.col.b, 0); });
@@ -1363,7 +1369,7 @@ class Walk {
       const L = this.lights.filter((l) => l.k > 0.01).map((l) => ({ l, d: l.p.distanceTo(this.cam.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
       u.uNL.value = L.length;
       L.forEach(({ l }, i) => { u.uLPos.value[i].set(l.p.x, l.p.y, l.p.z, l.range); u.uLCol.value[i].set(l.col.r * l.k, l.col.g * l.k, l.col.b * l.k, l.zone); });
-      u.uSize.value = this.baseSize * this.sizeK / Math.sqrt(this.density);
+      u.uSize.value = this.classic ? this.baseSize / Math.sqrt(this.density) : this.dotW;
       this.highlight();
       if (this.frame % 6 === 0) this.updatePrompts();
       const wk = this.walker, on = mode === 'walk' && (wk.locked || (this.touch && wk.dragging));

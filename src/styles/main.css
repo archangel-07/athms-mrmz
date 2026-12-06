@@ -79,6 +79,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------- loader ---------- */
 .loader { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: #17081F; color: var(--paper); transition: opacity 1.2s var(--ease-soft); }
+.loader__credits { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(560px, 88vw); color: rgba(239, 227, 247, .78); line-height: 1.45; }
 .loader.is-done { opacity: 0; pointer-events: none; }
 .loader__mid { position: relative; display: grid; gap: 22px; justify-items: center; width: min(420px, 86vw); text-align: center; }
 .loader__line { margin: 0; font-family: var(--hand); font-size: 1.45rem; line-height: 1.3; color: #EFE3F7; }
