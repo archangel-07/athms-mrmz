@@ -355,6 +355,7 @@ class Walk {
     this.root.traverse((o) => this.home.push({ o, parent: o.parent, p: o.position.clone(), r: o.rotation.clone(), s: o.scale.clone(), v: o.visible }));
   }
   restore() {
+    if (this.objs?.tub) this.objs.tub.userData.curtain.userData.open = false;
     for (const h of this.home) { if (h.o.parent !== h.parent) h.parent.add(h.o); h.o.position.copy(h.p); h.o.rotation.copy(h.r); h.o.scale.copy(h.s); h.o.visible = h.v; }
     for (const m of this.meshes) { const u = m.userData.pts?.material.uniforms; if (u && m.userData.look.own) { u.uGlow.value = 0; u.uOpacity.value = m.userData.look.fade ? 0 : 1; } }
     for (const l of this.lights) l.k = this.lightK0[l.id];
@@ -480,7 +481,23 @@ class Walk {
       const locked = id === 'c7' && !state.mirrorOpen();
       b.textContent = `${this.spots[id].label}${locked ? ' (locked for now)' : s.done.includes(id) && id !== 'c7' ? ' (opened)' : ''}`;
     }
-    for (const [id, l] of Object.entries(this.lemonObjs)) l.visible = !state.hasLemon(id);
+    for (const [id, l] of Object.entries(this.lemonObjs)) l.visible = !state.hasLemon(id) && this.lemonOut(id);
+    if (state.isDone('c5') || state.hasLemon('tub')) this.openCurtain(false);
+  }
+
+  // the tub's lemon only exists once the tub chapter is done (the curtain is open)
+  lemonOut(id) { return id !== 'tub' || state.isDone('c5') || state.hasLemon('tub'); }
+  openCurtain(animate = true) {
+    const c = this.objs.tub.userData.curtain;
+    if (c.userData.open) return;
+    c.userData.open = true;
+    const to = { x: 0.22 }, px = c.position.x - 0.58; // bunched up at the end of the rail
+    if (!animate || reduced()) { c.scale.x = to.x; c.position.x = px; return; }
+    audio.play('curtain');
+    gsap.to(c.scale, { x: to.x, duration: 1.4, ease: 'power2.inOut' });
+    gsap.to(c.position, { x: px, duration: 1.4, ease: 'power2.inOut' });
+    const l = this.lemonObjs.tub;
+    if (l && !state.hasLemon('tub')) { l.visible = true; l.scale.setScalar(0.01); gsap.to(l.scale, { x: 1, y: 1, z: 1, duration: 0.6, delay: 1.1, ease: 'back.out(2)' }); }
   }
 
   enterWalk() {
@@ -517,7 +534,7 @@ class Walk {
     const eye = this.cam.position;
     let best = null, bs = -1;
     for (const t of this.targets()) {
-      if (t.kind === 'lemon' && state.hasLemon(t.id)) continue;
+      if (t.kind === 'lemon' && (state.hasLemon(t.id) || !this.lemonOut(t.id))) continue;
       const d = t.sph.center.distanceTo(eye);
       if (d > t.reach + t.sph.radius * 0.5) continue;
       const dot = V.copy(t.sph.center).sub(eye).normalize().dot(fwd);
@@ -578,7 +595,7 @@ class Walk {
     if (!hit) return;
     this.rip(hit.point, 0.9);
     const o = hit.object.userData;
-    if (o.lemonId && hit.distance < 3.2 && !state.hasLemon(o.lemonId)) this.lemon(o.lemonId);
+    if (o.lemonId && hit.distance < 3.2 && !state.hasLemon(o.lemonId) && this.lemonOut(o.lemonId)) this.lemon(o.lemonId);
     else if (o.spot && hit.distance < 4.5) this.openSpot(o.spot);
   }
 
@@ -667,6 +684,7 @@ class Walk {
     this.chTick = null; this.onTap = null;
     if (id === 'c7') { state.markDone('c7'); this.toLetter(); return; }
     const first = state.markDone(id);
+    if (id === 'c5') { this.openCurtain(true); await new Promise((r) => setTimeout(r, reduced() ? 300 : 1900)); }
     this.undetail(1.1);
     await this.glide(back, 1.1);
     this.mode = 'walk';
@@ -840,7 +858,7 @@ class Walk {
     if (this.mode !== 'walk' || reduced()) return;
     const eye = this.cam.position, fwd = V.set(0, 0, -1).applyQuaternion(this.cam.quaternion).clone();
     const cand = Object.entries(this.lemonObjs).filter(([id, l]) => {
-      if (state.hasLemon(id)) return false;
+      if (state.hasLemon(id) || !this.lemonOut(id)) return false;
       const c = this.worldPos(l, [0, 0.03, 0]), d = c.distanceTo(eye);
       return d < 6 && c.sub(eye).normalize().dot(fwd) > 0.6;
     });

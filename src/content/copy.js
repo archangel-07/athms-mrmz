@@ -90,7 +90,7 @@ export const little = {
 export const lemons = {
   found: 'A Lem(on)... hehehe 👀',
   all: "You found every lemon. That's the whole joke, and you got it.",
-  ids: ['rack', 'couch', 'desk', 'fridge', 'bowl', 'tub', 'nightstand', 'vanity'], // the eight spots in the apartment
+  ids: ['desk', 'fridge', 'tub'], // the gaming desk, the top of the fridge, the tub (after its chapter)
 };
 
 export const ui = { // [mine], all of it

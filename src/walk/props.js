@@ -59,6 +59,45 @@ export function bed() {
 }
 
 // Nightstand 0.5 x 0.45 x 0.58 with a drawer, a small lamp, books.
+// Bookshelf 0.8 wide, 1.5 tall, 0.3 deep, a rounded top; spines in the palette,
+// a small plant and a frame. Front +z, back against the wall.
+export function bookshelf() {
+  const g = grp();
+  const wd = { color: C.white, tex: 'paint', density: 3 };
+  const W = 0.8, Hh = 1.3, Dd = 0.3, t = 0.022;
+  for (const s of [-1, 1]) put(g, rb(t, Hh, Dd, 0.006), wd, s * (W / 2 - t / 2), Hh / 2, 0);
+  put(g, rb(W, Hh, 0.012, 0.004), { color: C.lavender, tex: 'paint', density: 2, edges: false }, 0, Hh / 2, -Dd / 2 + 0.006); // back
+  // the arch on top: a half disc, open in front like the shelves
+  const arch = new THREE.CylinderGeometry(W / 2, W / 2, Dd, 28, 1, false, -Math.PI / 2, Math.PI); arch.rotateX(Math.PI / 2);
+  put(g, arch, wd, 0, Hh, 0);
+  const shelves = [0.06, 0.38, 0.7, 1.0, Hh];
+  for (const y of shelves) put(g, rb(W - 2 * t, t, Dd - 0.02, 0.004), wd, 0, y, 0.005);
+  put(g, rb(W, 0.06, 0.02, 0.004), wd, 0, 0.03, Dd / 2 - 0.01); // plinth
+  const spines = ['#BC96E6', '#A379C9', '#ADB9E3', '#55286F', '#690017', '#E9DDF5', '#A4031F', '#FBF3EE', '#7E9470', '#C9A24B'];
+  let k = 0;
+  const row = (y, x0, x1, lean) => {
+    let x = x0;
+    while (x < x1) {
+      const w = 0.022 + ((k * 37) % 5) * 0.006, h = 0.2 + ((k * 53) % 7) * 0.012;
+      if (x + w > x1) break;
+      put(g, rb(w, h, 0.19, 0.003), { color: spines[k % spines.length], density: 7 }, x + w / 2, y + t / 2 + h / 2, -0.02);
+      x += w + 0.002; k++;
+    }
+    if (lean) put(g, rb(0.028, 0.22, 0.19, 0.003), { color: spines[(k + 3) % spines.length], density: 7 }, x + 0.05, y + t / 2 + 0.105, -0.02, 0, 0, -0.35);
+  };
+  row(0.06, -0.36, 0.3, false);
+  row(0.38, -0.36, 0.05, true);
+  row(0.7, 0.02, 0.36, false);
+  row(1.0, -0.36, -0.05, false);
+  // a small plant on the second shelf, a frame on the third, a candle on top shelf
+  put(g, cyl(0.055, 0.045, 0.09, 18), { color: C.terracotta, tex: 'clay', density: 10 }, 0.24, 0.38 + t / 2 + 0.045, 0.0);
+  for (let i = 0; i < 6; i++) put(g, sph(0.035, 10, 8), { color: C.leaf, tex: 'leafy', density: 14, edges: false }, 0.24 + Math.cos(i * 1.05) * 0.04, 0.53 + (i % 3) * 0.03, Math.sin(i * 1.05) * 0.04);
+  put(g, rb(0.16, 0.2, 0.015, 0.004), { color: C.oak, tex: 'wood', density: 10 }, -0.2, 0.7 + t / 2 + 0.1, -0.06, -0.12);
+  put(g, rb(0.12, 0.15, 0.004, 0.002), { color: '#F1D8DE', density: 14, edges: false }, -0.2, 0.7 + t / 2 + 0.1, -0.051, -0.12);
+  put(g, cyl(0.035, 0.035, 0.07, 16), { color: C.cream, density: 12 }, 0.22, 1.0 + t / 2 + 0.035, 0.0);
+  return g;
+}
+
 export function nightstand() {
   const g = grp();
   const w = { color: C.oak, tex: 'wood', density: 3 };

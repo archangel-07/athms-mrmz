@@ -26,10 +26,18 @@ export function makeBackingMaterial(color, u, side = THREE.FrontSide) {
   });
 }
 
-// The invisible depth layer of the dots look: every mesh writes depth only.
+// The invisible depth layer of the dots look: every mesh writes depth only, pushed
+// a few cm back along the view ray, so near things hide far dots but a surface
+// never bites into its own dots (which are flat discs facing the eye).
 const depthMats = {};
+export const depthPush = { value: 0.06 };
 export function depthMaterial(side = THREE.FrontSide) {
-  return (depthMats[side] ||= new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 6 }));
+  return (depthMats[side] ||= new THREE.ShaderMaterial({
+    colorWrite: false, depthWrite: true, side, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 8,
+    uniforms: { uPush: depthPush },
+    vertexShader: 'uniform float uPush; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = length(mv.xyz); mv.xyz *= (d + uPush) / max(d, 1e-4); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'void main(){ gl_FragColor = vec4(0.0); }',
+  }));
 }
 
 export function makePointMaterial() {
@@ -151,7 +159,7 @@ export function makePointMaterial() {
         vCol = mix(c, uFogCol, f * uHaze);
         // fades go toward the void (dots stay opaque); classic fades with alpha too
         vCol = mix(uFogCol, vCol, uGlobalFade);
-        vA = uOpacity * smoothstep(0.06, 0.2, dist) * hole * local * mix(1.0, (1.0 - f * 0.5) * uGlobalFade, uClassic);
+        vA = uOpacity * smoothstep(0.06, 0.2, dist) * hole * mix(0.55, 1.0, local) * mix(1.0, (1.0 - f * 0.5) * uGlobalFade, uClassic);
         gl_Position = projectionMatrix * mv;
         // dots: size falls slower than perspective (far surfaces close into a solid, near ones open up)
         float persp = uProj / max(dist, 0.05);

@@ -113,15 +113,17 @@ export function buildApartment(root, colliders) {
   // ---- bedroom
   add('bed', P.bed(), 1.7, 0, 1.25); fp(0.84, 0.12, 2.56, 2.33);
   add('mei', P.mei(), 1.35, 0.625, 0.95, 0.15);
-  add('spidey', P.spidey(), 2.0, 0.625, 0.95, -0.2);
+  add('spidey', P.spidey(), 1.6, 0.625, 0.95, -0.2); // close enough that his lean ends against her
   const rose = add('rose', P.rose(), 1.68, 0.64, 1.15); rose.visible = false; rose.traverse((o) => { o.userData.anim = true; }); // drops in during chapter 4
-  add('basket', P.basket(), 1.35, 0, 2.62); fp(1.15, 2.42, 1.55, 2.82);
-  add('letterboard', P.letterboard(), 1.9, 0, 2.6, -0.12); fp(1.75, 2.48, 2.05, 2.72);
-  add('nightstand', P.nightstand(), 2.85, 0, 0.32); fp(2.58, 0.08, 3.12, 0.56);
-  add('fangs', P.fangs(), 2.99, 0.645, 0.36, -0.5); // on the books
-  const vanity = add('vanity', P.vanity(), 3.65, 0, 0.31); fp(3.18, 0.07, 4.12, 0.8);
+  // the letterboard and the basket sit on the burgundy comforter
+  add('basket', P.basket(), 1.3, 0.6, 1.95, 0.3);
+  add('letterboard', P.letterboard(), 1.95, 0.6, 1.9, -0.15);
+  add('nightstand', P.nightstand(), 0.42, 0, 0.32); fp(0.15, 0.08, 0.69, 0.56); // left of the bed, seen from its foot
+  add('fangs', P.fangs(), 0.56, 0.645, 0.36, -0.5); // on the books
+  const vanity = add('vanity', P.vanity(), 3.35, 0, 0.31); fp(2.88, 0.07, 3.82, 0.8); // centred between the bed and the bathroom wall
   objs.mirror = vanity.userData.mirror;
-  add('cork', P.corkBoard(), 0.075, 1.45, 1.5, HALF);
+  add('bookshelf', P.bookshelf(), 0.21, 0, 3.15, HALF); fp(0.06, 2.73, 0.38, 3.57); // the corner where the board used to hang
+  add('cork', P.corkBoard(), 1.75, 1.45, 3.725, Math.PI); // facing the foot of the bed, under the window's centre line
 
   // ---- bathroom
   add('tub', P.tub(), 5.25, 0, 0.45); fp(4.38, 0.06, 6.12, 0.86);
@@ -156,39 +158,35 @@ export function buildApartment(root, colliders) {
   add(null, P.switchPlate(), 2.3, 1.2, D - 0.065, Math.PI); add(null, P.switchPlate(), 4.65, 1.2, 3.86);
   add(null, P.outlet(), 3.3, 0.3, 0.065); add(null, P.outlet(), 0.065, 0.3, 4.1, HALF); add(null, P.outlet(), 7.6, 0.3, D - 0.065, Math.PI);
 
-  // ---- the eight lemons (world positions; hidden in plain sight)
+  // ---- the three lemons (world positions; hidden in plain sight). The tub's
+  // only appears once the tub chapter is done and the curtain has opened.
   const lemons = {
-    rack: at(objs.shoeRack, objs.shoeRack.userData.lemonSpot),
-    couch: at(objs.couch, objs.couch.userData.lemonSpot),
     desk: at(desk, desk.userData.lemonSpot),
     fridge: at(objs.fridge, objs.fridge.userData.lemonSpot),
-    bowl: at(counter, counter.userData.bowl.clone().add(new THREE.Vector3(0.02, 0.012, 0))),
     tub: at(objs.tub, objs.tub.userData.lemonSpot),
-    nightstand: at(objs.nightstand, objs.nightstand.userData.lemonSpot),
-    vanity: at(vanity, vanity.userData.lemonSpot),
   };
   const lemonObjs = {};
   Object.entries(lemons).forEach(([id, p], i) => {
     const l = add(null, P.lemon(), p.x, p.y, p.z, i * 1.7);
-    if (id === 'couch') l.rotation.z = 0.35; // tucked in between the cushions
     l.userData.lemon = id;
     lemonObjs[id] = l;
   });
+  void counter; void vanity;
 
   // ---- tappable spots: what each is, and where the camera goes for it
   // view: camera position and the point it looks at, in metres.
   const spots = {
-    c1: { obj: 'fangs', label: 'The fangs on the nightstand', tip: 'the fangs', view: { pos: [3.17, 1.08, 0.92], look: [2.98, 0.75, 0.37], r: 0.5 } },
+    c1: { obj: 'fangs', label: 'The fangs on the nightstand', tip: 'the fangs', view: { pos: [0.66, 1.1, 1.02], look: [0.55, 0.75, 0.37], r: 0.5 } },
     c2: { obj: 'oven', label: 'The oven', tip: 'the oven', view: { pos: [7.5, 1.32, 2.0], look: [7.3, 0.62, 0.62], r: 0.85 } },
-    c3: { obj: 'letterboard', also: ['basket'], label: 'The basket and the letterboard at the foot of the bed', tip: 'the letterboard', view: { pos: [2.15, 1.25, 3.55], look: [1.7, 0.5, 2.15], r: 1.0 } },
-    c4: { obj: 'spidey', also: ['mei'], label: 'Spider-Man and the Red Panda on the bed', tip: 'Spidey + Red Panda', view: { pos: [2.05, 1.3, 2.35], look: [1.67, 0.75, 0.98], r: 0.85 } },
+    c3: { obj: 'letterboard', also: ['basket'], label: 'The basket and the letterboard on the bed', tip: 'the letterboard', view: { pos: [2.05, 1.38, 3.2], look: [1.65, 0.72, 1.92], r: 0.85 } },
+    c4: { obj: 'spidey', also: ['mei'], label: 'Spider-Man and the Red Panda on the bed', tip: 'Spidey + Red Panda', view: { pos: [1.75, 1.25, 2.05], look: [1.47, 0.75, 0.98], r: 0.7 } },
     c5: { obj: 'tub', label: 'The tub with the frosted shower curtain', tip: 'the tub', view: { pos: [5.3, 1.55, 3.3], look: [5.22, 1.05, 0.8], r: 1.3 } },
     c6: { obj: 'clock', label: 'The wall clock', tip: 'the clock', view: { pos: [1.4, 1.62, 5.5], look: [0.08, 1.76, 5.45], r: 0.45 } },
-    c7: { obj: 'mirror', label: 'The ring light mirror', tip: 'the mirror', locked: true, view: { pos: [3.58, 1.38, 1.28], look: [3.65, 1.06, 0.22], r: 0.6 } },
+    c7: { obj: 'mirror', label: 'The ring light mirror', tip: 'the mirror', locked: true, view: { pos: [3.28, 1.38, 1.28], look: [3.35, 1.06, 0.22], r: 0.6 } },
     a: { obj: 'bink', label: 'The Bink bottle on the counter', tip: 'the bottle', view: { pos: [8.48, 1.25, 1.08], look: [8.6, 0.99, 0.46], r: 0.45 } },
     b: { obj: 'tulips', label: 'The Lego tulips on the shelf', tip: 'the tulips', view: { pos: [6.9, 1.58, 6.95], look: [6.65, 1.36, 7.74], r: 0.5 } },
     c: { obj: 'gaming', label: 'The gaming desk', tip: 'the desk', view: { pos: [8.05, 1.55, 6.25], look: [8.1, 0.98, 7.6], r: 1.0 } },
-    d: { obj: 'cork', label: 'The photobooth board on the wall', tip: 'the photobooth strips', view: { pos: [1.75, 1.52, 1.55], look: [0.08, 1.45, 1.5], r: 0.85 } },
+    d: { obj: 'cork', label: 'The photobooth board on the wall', tip: 'the photobooth strips', view: { pos: [1.78, 1.52, 2.6], look: [1.75, 1.45, 3.7], r: 0.85 } },
   };
   return { objs, spots, lemons: lemonObjs };
 }
@@ -258,8 +256,8 @@ export const ROOM_POSES = {
 
 // Practical lights: [x, y, z, range, color, zone, id]. Some start off and come on in a chapter.
 export const LIGHTS = [
-  [2.75, 0.86, 0.3, 2.4, '#FFD9B0', 0, 'bedside'],
-  [3.65, 1.12, 0.42, 1.9, '#F3E6FF', 0, 'ring'],
+  [0.32, 0.86, 0.3, 2.4, '#FFD9B0', 0, 'bedside'],
+  [3.35, 1.12, 0.42, 1.9, '#F3E6FF', 0, 'ring'],
   [5.2, 2.35, 2.0, 3.2, '#FFF1E0', 1, 'bath'],
   [7.3, 0.45, 0.85, 1.7, '#FFB070', 2, 'oven'],
   [7.95, 1.18, 7.45, 2.2, '#B8C4FF', 2, 'monitor'],
