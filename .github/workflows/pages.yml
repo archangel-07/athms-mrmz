@@ -1,11 +1,13 @@
 name: Deploy to GitHub Pages
 
-# main is the live site. The walkable apartment that grew on the walk branch is
-# now main itself, so there is no /walk/ preview any more.
+# main is the live site at the root. walk is the work-in-progress walkable
+# version, published at /athms-mrmz/walk/ so it can be tested on a phone.
+# Both are built from one run on main (the Pages environment only deploys main);
+# a push to walk just asks main's workflow to run again.
 
 on:
   push:
-    branches: [main]
+    branches: [main, walk]
   workflow_dispatch:
 
 concurrency:
@@ -13,7 +15,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  relay:
+    if: github.ref == 'refs/heads/walk'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -27,6 +40,22 @@ jobs:
       - name: Build main
         working-directory: site
         run: npm ci && npm run build
+      - name: Is there a walk branch?
+        id: walk
+        run: |
+          if git ls-remote --exit-code --heads "https://github.com/$GITHUB_REPOSITORY" walk >/dev/null; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.walk.outputs.exists == 'true'
+        with:
+          ref: walk
+          path: walk
+      - name: Build walk into /walk/
+        if: steps.walk.outputs.exists == 'true'
+        working-directory: walk
+        run: |
+          npm ci
+          SITE_BASE=/athms-mrmz/walk/ npm run build
+          cp -r dist ../site/dist/walk
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/dist
