@@ -62,6 +62,10 @@ only behind the passcode, and are stored encrypted. The list is in
 
 Gaegu, DM Sans and Fraunces (self-hosted through Fontsource), under the SIL Open Font License.
 
+## On the site
+
+The short credit line (`credits` in `src/content/copy.js`) is shown at the bottom of the loading page, in the same size as the loader's text.
+
 ## Everything else
 
 - **Ambient bed** (plays only if the songs can't): generated live in Web Audio (`src/audio/audio.js`).

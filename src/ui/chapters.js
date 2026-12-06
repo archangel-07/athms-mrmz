@@ -100,7 +100,7 @@ function gallery(stage, list, { dates = false } = {}) {
         const items = pair ? [i, i + 1] : [i];
         const sum = items.reduce((a, j) => a + asp[j], 0);
         let h = (W - M * items.length - gap * (items.length - 1)) / sum;
-        h = Math.min(h, W * 1.35); // a lone strip never runs on forever
+        h = Math.min(h, W * 1.35); // a lone strip never runs too tall
         items.forEach((j) => {
           const f = figs[j], img = f.querySelector('img');
           f.style.transform = 'none';
