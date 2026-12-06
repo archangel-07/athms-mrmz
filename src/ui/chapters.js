@@ -96,14 +96,14 @@ function gallery(stage, list, { dates = false } = {}) {
     };
     if (mode === 'row') { figs.forEach((f, i) => { sizeFig(f, i, hRow); row.append(f); }); pager?.remove(); pager = null; }
     else {
-      const ph = H - pad - 48;
+      const ph = H - pad - 52;
       figs.forEach((f, i) => sizeFig(f, i, Math.min(ph, (W - pad * 2) / asp[i])));
       row.append(figs[cur]);
       if (!pager) {
         pager = document.createElement('div'); pager.style.cssText = 'display:flex;gap:2px;justify-content:center';
         figs.forEach((_, i) => {
           const b = document.createElement('button'); b.type = 'button';
-          b.style.cssText = 'width:44px;height:40px;border:0;background:none;cursor:pointer;display:grid;place-items:center';
+          b.style.cssText = 'min-width:44px;height:44px;border:0;background:none;cursor:pointer;display:grid;place-items:center';
           b.setAttribute('aria-label', `Photo ${i + 1} of ${figs.length}${list[i].date ? `, ${list[i].date}` : ''}`);
           b.innerHTML = `<span style="display:flex;align-items:center;gap:5px;font:500 .72rem var(--sans);color:var(--plum)"><span class="pg" style="width:9px;height:9px;border-radius:50%;border:1.5px solid var(--burgundy)"></span>${list[i].date || ''}</span>`;
           b.addEventListener('click', () => show(i, true));
