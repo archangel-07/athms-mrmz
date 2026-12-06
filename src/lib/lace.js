@@ -5,8 +5,9 @@
 //   - a small leaf vine and a stitch row along the inner edge
 //   - four different corners: a rosette, a leaf spray, an eyelet cluster, a heart rosette
 // Everything draws itself on, outward from the top-left corner.
+import { reduced as reduce } from './motion.js';
+
 const NS = 'http://www.w3.org/2000/svg';
-const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const f1 = (v) => v.toFixed(1);
 
 function rng(seed) { let s = (Math.abs(Math.round(seed)) % 2147483646) + 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
@@ -171,14 +172,31 @@ export function lace(el, opt = {}) {
   svg.setAttribute('class', `lace${o.night ? ' lace--night' : ''}`);
   if (o.inset < 0) svg.style.inset = `${o.inset}px`;
   let draw = o.draw !== false && !reduce();
-  let lastW = 0, lastH = 0;
+  let lastW = 0, lastH = 0, lastX = NaN, lastY = NaN;
   const render = () => {
-    const r = el.getBoundingClientRect();
-    const w = r.width - 2 * Math.min(0, o.inset), h = r.height - 2 * Math.min(0, o.inset);
+    let w, h;
+    if (o.fit) {
+      // frame a child (the photo itself), not the whole box: layout sizes, so a tilt doesn't skew it
+      const f = o.fit, pad = o.pad ?? 0;
+      w = f.offsetWidth + 2 * pad; h = f.offsetHeight + 2 * pad;
+      const x = f.offsetLeft - pad, y = f.offsetTop - pad;
+      if (x !== lastX || y !== lastY) { lastX = x; lastY = y; Object.assign(svg.style, { inset: 'auto', left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` }); }
+    } else {
+      const r = el.getBoundingClientRect();
+      w = r.width - 2 * Math.min(0, o.inset); h = r.height - 2 * Math.min(0, o.inset);
+    }
     if (w < 10 || (Math.abs(w - lastW) < 1 && Math.abs(h - lastH) < 1)) return;
     lastW = w; lastH = h;
     build(svg, w, h, { ...o, inset: Math.max(0, o.inset), draw });
     draw = false; // later resizes redraw quietly
+    // the drawn lace is not symmetric (four different corners, scallops that reach
+    // out), so measure its real bounding box and move it so that box is centered
+    try {
+      svg.style.translate = '';
+      const bb = svg.getBBox();
+      const dx = bb.x + bb.width / 2 - w / 2, dy = bb.y + bb.height / 2 - h / 2;
+      if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) svg.style.translate = `${(-dx).toFixed(2)}px ${(-dy).toFixed(2)}px`;
+    } catch { /* not rendered yet */ }
   };
   render();
   if (o.draw !== false && !reduce()) {
@@ -186,6 +204,6 @@ export function lace(el, opt = {}) {
     setTimeout(() => svg.classList.remove('is-drawing'), o.dur + 1400);
   }
   el._laceRO?.disconnect();
-  el._laceRO = new ResizeObserver(() => render()); el._laceRO.observe(el);
+  el._laceRO = new ResizeObserver(() => render()); el._laceRO.observe(el); if (o.fit) el._laceRO.observe(o.fit);
   return svg;
 }

@@ -21,7 +21,8 @@ export class Post {
     this.scene = new THREE.Scene(); this.scene.add(this.quad);
     this.bright = new THREE.ShaderMaterial({
       uniforms: { tSrc: { value: null }, uThresh: { value: 0.95 } }, vertexShader: quadVS,
-      fragmentShader: 'uniform sampler2D tSrc; uniform float uThresh; varying vec2 vUv; void main(){ vec3 c = texture2D(tSrc, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(uThresh, uThresh + 0.6, l), 1.0); }',
+      // a single non-finite pixel would smear into a rectangle through the separable blur: drop it
+      fragmentShader: 'uniform sampler2D tSrc; uniform float uThresh; varying vec2 vUv; void main(){ vec3 c = texture2D(tSrc, vUv).rgb; float l = max(c.r, max(c.g, c.b)); if (!(l >= 0.0 && l < 1.0e4)) { c = vec3(0.0); l = 0.0; } c = min(c, vec3(24.0)); gl_FragColor = vec4(c * smoothstep(uThresh, uThresh + 0.6, l), 1.0); }',
     });
     this.blur = new THREE.ShaderMaterial({
       uniforms: { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } }, vertexShader: quadVS,
@@ -51,7 +52,11 @@ export class Post {
           float t = 0.6 + 0.4 * (1.0 - exp(-(m - 0.6) / 0.4));
           return mix(c * (t / m), vec3(t), smoothstep(1.2, 4.0, m) * 0.7); }
         void main(){
-          vec3 c = texture2D(tSrc, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloom;
+          vec3 c0 = texture2D(tSrc, vUv).rgb, b0 = texture2D(tBloom, vUv).rgb;
+          float m0 = max(c0.r, max(c0.g, c0.b)), mb = max(b0.r, max(b0.g, b0.b));
+          if (!(m0 >= 0.0 && m0 < 1.0e4)) c0 = vec3(0.0);
+          if (!(mb >= 0.0 && mb < 1.0e4)) b0 = vec3(0.0);
+          vec3 c = c0 + b0 * uBloom;
           c = tone(c);
           float l = dot(c, vec3(0.299, 0.587, 0.114));
           c = mix(c, c * (0.75 + 0.5 * uShadow), (1.0 - smoothstep(0.0, 0.55, l)) * 0.35 * uGrade);

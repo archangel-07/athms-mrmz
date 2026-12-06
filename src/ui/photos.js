@@ -15,7 +15,7 @@ export function photo({ key, alt, small = false, size = 'card', tilt = '', maxH,
   if (small) { img.style.maxWidth = `${Math.min(m.w, 240)}px`; }
   if (maxH) img.style.maxHeight = maxH;
   fig.append(img);
-  lace(fig, { size: 12, inset: -6, dur: 700 });
+  lace(fig, { size: 12, fit: img, pad: 13, dur: 700 });
   fig.ready = media.url(key, size).then((u) => { img.src = u; return img.decode?.().catch(() => {}); }).catch(() => { img.alt = `${alt} (couldn't load)`; });
   if (zoom) fig.addEventListener('click', () => lightbox({ key, alt, small }));
   return fig;
@@ -31,7 +31,7 @@ export function video({ key, label }) {
   v.width = m.w; v.height = m.h; v.style.aspectRatio = `${m.w} / ${m.h}`;
   v.setAttribute('aria-label', label);
   fig.append(v);
-  lace(fig, { size: 12, inset: -6, dur: 700 });
+  lace(fig, { size: 12, fit: v, pad: 13, dur: 700 });
   fig.ready = media.url(key, 'full').then((u) => { v.src = u; return v.play().catch(() => { v.controls = true; }); });
   // the songs drop to 20% while a clip plays with its sound on
   const duck = () => player.duck(fig.isConnected && !v.muted && !v.paused);

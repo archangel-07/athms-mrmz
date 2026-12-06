@@ -716,11 +716,24 @@ class Walk {
   viewPose(spot, little) {
     const v = spot.view, look = new THREE.Vector3(...v.look);
     const w = innerWidth, h = innerHeight, portrait = w / h < 0.85, landPhone = h < 500 && w > h;
-    const k = portrait ? 1.3 : landPhone ? 1.05 : 1;
-    const pos = new THREE.Vector3(...v.pos).sub(look).multiplyScalar(k).add(look);
+    let k = portrait ? 1.3 : landPhone ? 1.05 : 1;
+    // backing off for a narrow screen must not put the camera in a wall: stay 0.4 m
+    // inside the room the object is in
+    const B = { bedroom: [0, 4.2, 0, 3.8], bath: [4.2, 6.2, 0, 3.8], kitchen: [6.2, 9.6, 0, 3.8], living: [0, 9.6, 3.8, 8] }[roomOf(look.x, look.z)];
+    const d = new THREE.Vector3(...v.pos).sub(look), M = 0.4;
+    for (const [c, lo, hi] of [['x', B[0], B[1]], ['z', B[2], B[3]]]) {
+      if (Math.abs(d[c]) < 1e-4) continue;
+      const lim = (d[c] > 0 ? hi - M : lo + M) - look[c];
+      if (lim / d[c] > 0) k = Math.max(1, Math.min(k, lim / d[c]));
+    }
+    const pos = d.multiplyScalar(k).add(look);
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, look, new THREE.Vector3(0, 1, 0)));
-    const ox = portrait ? 0 : landPhone ? 0.22 : (w >= 900 ? (little ? 0 : 0.17) : 0);
-    const oy = portrait ? (little ? 0.18 : 0.24) : (w >= 900 ? (little ? 0.14 : 0) : (little ? 0.12 : 0.2));
+    // keep the object in the clear part of the screen: left of the desktop panel
+    // (clamp(420, 30vw, 560) wide), above the phone sheet (45% high, under the top buttons)
+    const desk = w >= 900 && w >= h;
+    const panel = Math.min(560, Math.max(420, w * 0.3));
+    const ox = desk ? panel / (2 * w) : landPhone ? 0.22 : 0;
+    const oy = desk ? 0 : landPhone ? 0 : portrait ? 0.165 : 0.2;
     return { pos, q, ox, oy };
   }
 

@@ -1,6 +1,6 @@
 import './styles/main.css';
 import { tryPasscode, restoreSession } from './lib/crypto.js';
-import { lace } from './lib/lace.js';
+import { makeLace } from './lib/lacecanvas.js';
 import { initAudio, play, setMuted, isMuted, ambientOff } from './audio/audio.js';
 import { player } from './audio/player.js';
 import { initMusicUI } from './ui/music.js';
@@ -17,7 +17,8 @@ const mute = $('#mute');
 // the 3D side loads while she types
 const appP = import('./walk/app.js');
 
-lace(card, { dur: 1300 });
+// lace runs off the page edges behind the card, never around it
+makeLace(gate, { theme: 'light', layout: 'page' });
 
 function syncMute() {
   const m = isMuted();

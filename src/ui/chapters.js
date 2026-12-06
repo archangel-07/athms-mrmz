@@ -6,7 +6,7 @@ import gsap from 'gsap';
 import { chapters as CH, little as LT, ui } from '../content/copy.js';
 import * as audio from '../audio/audio.js';
 import { reveal, resolvePhoto, sparkle } from '../lib/fx.js';
-import { lace } from '../lib/lace.js';
+import { makeLace } from '../lib/lacecanvas.js';
 import { reduced } from '../lib/motion.js';
 import { photo, video, lightbox } from './photos.js';
 
@@ -30,28 +30,32 @@ function makeSheet(id, { action = ui.back } = {}) {
   const c = CH[id];
   const el = document.createElement('section');
   el.className = 'sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-labelledby', 'sheet-title');
-  el.innerHTML = `
+  // the inner box scrolls, not the sliding panel itself (a scrolling layer that also
+  // moves can punch a hole in the WebGL canvas under it in Chromium)
+  el.innerHTML = `<div class="sheet__in">
     <p class="sheet__num">Chapter ${c.n}</p>
     <h2 class="sheet__title" id="sheet-title" tabindex="-1">${c.title}</h2>
     <p class="sheet__body"></p>
     <div class="sheet__extra"></div>
     <div class="sheet__stage"></div>
-    <div class="sheet__actions"><span></span><button type="button" class="btn btn--burgundy sheet__close">${action}</button></div>`;
+    <div class="sheet__actions"><span></span><button type="button" class="btn btn--burgundy sheet__close">${action}</button></div></div>`;
   document.getElementById('app').append(el);
   const body = el.querySelector('.sheet__body');
   body.style.minHeight = '3em';
   const stage = el.querySelector('.sheet__stage');
   const close = el.querySelector('.sheet__close');
   close.style.visibility = 'hidden';
-  requestAnimationFrame(() => {
-    el.classList.add('is-open');
-    lace(el, { dur: 1000 });
-  });
+  const strip = makeLace(el, { theme: 'white', layout: 'strip' });
+  requestAnimationFrame(() => el.classList.add('is-open'));
   const done = new Promise((res) => {
-    const finish = () => { removeEventListener('keydown', onKey); el.classList.remove('is-open'); setTimeout(() => el.remove(), 650); res(); };
-    const onKey = (e) => { trapTab(el, e); if (e.key === 'Escape' && close.style.visibility !== 'hidden' && !document.querySelector('.lightbox')) finish(); };
+    const finish = () => { removeEventListener('keydown', onKey); removeEventListener('pointerdown', onScene); el.classList.remove('is-open'); setTimeout(() => { strip.stop(); el.remove(); }, 650); res(); };
+    const ready = () => close.style.visibility !== 'hidden' && !document.querySelector('.lightbox');
+    const onKey = (e) => { trapTab(el, e); if (e.key === 'Escape' && ready()) finish(); };
+    // a click on the scene closes it too, once the story has finished
+    const onScene = (e) => { if (e.target.id === 'gl' && ready()) { audio.play('tap'); finish(); } };
     close.addEventListener('click', () => { audio.play('tap'); finish(); });
     addEventListener('keydown', onKey);
+    addEventListener('pointerdown', onScene);
   });
   setTimeout(() => el.querySelector('.sheet__title').focus({ preventScroll: true }), 120);
   return {
@@ -421,16 +425,19 @@ function makeNote(id) {
   const l = LT[id];
   const el = document.createElement('section');
   el.className = 'note'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', l.title);
-  el.innerHTML = `<p class="note__line"></p><div class="note__row"><div class="note__media"></div><button type="button" class="btn btn--burgundy">${ui.littleBack}</button></div>`;
+  el.innerHTML = `<div class="note__in"><p class="note__line"></p><div class="note__row"><div class="note__media"></div><button type="button" class="btn btn--burgundy">${ui.littleBack}</button></div></div>`;
   document.getElementById('app').append(el);
-  requestAnimationFrame(() => { el.classList.add('is-open'); lace(el, { dur: 900 }); });
+  const strip = makeLace(el, { theme: 'white', layout: 'strip' });
+  requestAnimationFrame(() => el.classList.add('is-open'));
   const line = el.querySelector('.note__line');
   const btn = el.querySelector('button');
   const done = new Promise((res) => {
-    const finish = () => { removeEventListener('keydown', onKey); el.classList.remove('is-open'); setTimeout(() => el.remove(), 600); res(); };
+    const finish = () => { removeEventListener('keydown', onKey); removeEventListener('pointerdown', onScene); el.classList.remove('is-open'); setTimeout(() => { strip.stop(); el.remove(); }, 600); res(); };
     const onKey = (e) => { trapTab(el, e); if (e.key === 'Escape' && !document.querySelector('.lightbox')) finish(); };
+    const onScene = (e) => { if (e.target.id === 'gl' && !document.querySelector('.lightbox')) { audio.play('tap'); finish(); } };
     btn.addEventListener('click', () => { audio.play('tap'); finish(); });
     addEventListener('keydown', onKey);
+    setTimeout(() => addEventListener('pointerdown', onScene), 400);
   });
   setTimeout(() => btn.focus({ preventScroll: true }), 300);
   return { el, line, media: el.querySelector('.note__media'), done, text: () => reveal(line, l.text, { chunk: 3, gap: 0.18 }) };
