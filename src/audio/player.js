@@ -143,13 +143,19 @@ class Player {
     this.emit();
   }
 
-  level() { return VOL * (this.ducked ? 0.2 : 1); }
-  duck(on) {
-    if (on === this.ducked) return; // never disturb a cross-fade for nothing
-    this.ducked = on;
-    if (!this.ready) return;
+  // Two reasons to go quiet, never stacked: a story is open (down to 25%), or a
+  // chapter video with sound is playing (silent). The quieter one wins.
+  level() { const d = this.ducks || {}; return VOL * (d.video ? 0 : d.story ? 0.25 : 1); }
+  duck(on, why = 'video') {
+    this.ducks ||= { video: false, story: false };
+    if (on === this.ducks[why]) return; // never disturb a cross-fade for nothing
+    const before = this.level();
+    this.ducks[why] = on;
+    this.ducked = this.ducks.video || this.ducks.story;
+    if (!this.ready || this.level() === before) return;
     const g = this.els[this.active].g.gain, now = Howler.ctx.currentTime;
-    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(this.level(), now + 0.6);
+    const t = this.level() < before ? 0.4 : 0.8;
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(this.level(), now + t);
   }
 
   progress() { const e = this.el; return e && e.duration ? e.currentTime / e.duration : 0; }

@@ -23,6 +23,7 @@ import { runChapter, runLittle } from '../ui/chapters.js';
 import { openLetter } from '../ui/letter.js';
 import * as media from '../lib/media.js';
 import { settings } from '../lib/settings.js';
+import { player } from '../audio/player.js';
 
 THREE.ColorManagement.enabled = false;
 const $ = (s) => document.querySelector(s);
@@ -413,8 +414,12 @@ class Walk {
     });
     medals.append(list);
     const count = document.createElement('span'); count.className = 'medals__count'; medals.append(count);
+    // lemons found, always on show: a little drawn lemon and "0 of 3"
+    const lc = document.createElement('span'); lc.className = 'medals__lemons'; lc.setAttribute('role', 'status');
+    lc.innerHTML = '<svg viewBox="0 0 24 16" width="20" height="14" aria-hidden="true"><path d="M2 8c0-3 4-6 10-6s10 3 10 6-4 6-10 6S2 11 2 8z" fill="#F2D33B" stroke="#B8901C" stroke-width="1.2"/><path d="M21.5 8l2-.6M2.5 8l-2 .6" stroke="#B8901C" stroke-width="1.4" stroke-linecap="round"/></svg><span></span>';
+    medals.append(lc);
     app.append(medals);
-    this.medals = medals; this.medalCount = count;
+    this.medals = medals; this.medalCount = count; this.lemonCount = lc;
 
     // keyboard path: every spot as a button (Tab to it, Enter to open), and the rooms
     const nav = document.createElement('nav'); nav.className = 'walk-spots'; nav.setAttribute('aria-label', 'Things in the apartment'); nav.hidden = true;
@@ -477,6 +482,9 @@ class Walk {
       m.svg.setAttribute('aria-label', `${m.name}: ${done ? 'opened' : 'not yet'}`);
     }
     this.medalCount.textContent = `${n}/10`;
+    const nl = LEMON.ids.filter((x) => state.hasLemon(x)).length;
+    this.lemonCount.lastChild.textContent = `${nl} of ${LEMON.ids.length}`;
+    this.lemonCount.setAttribute('aria-label', `Lemons found: ${nl} of ${LEMON.ids.length}`);
     for (const [id, b] of Object.entries(this.spotBtns)) {
       const locked = id === 'c7' && !state.mirrorOpen();
       b.textContent = `${this.spots[id].label}${locked ? ' (locked for now)' : s.done.includes(id) && id !== 'c7' ? ' (opened)' : ''}`;
@@ -675,6 +683,7 @@ class Walk {
     this.spotNav.hidden = true; this.roomsBtn.hidden = true;
     audio.play('tap');
     const isLittle = LITTLE.includes(id);
+    player.duck(true, 'story'); // the music steps back while she reads (lemons never do this)
     const byKey = document.activeElement === this.spotBtns[id];
     const back = { pos: this.cam.position.clone(), q: this.cam.quaternion.clone(), ox: 0, oy: 0 };
     this.detail(new THREE.Vector3(...spot.view.look), spot.view.r || 1.25);
@@ -682,6 +691,7 @@ class Walk {
     const ctx = this.ctx();
     try { if (isLittle) await runLittle(id, ctx); else await runChapter(id, ctx); } catch (e) { console.error(e); }
     this.chTick = null; this.onTap = null;
+    if (id !== 'c7') player.duck(false, 'story');
     if (id === 'c7') { state.markDone('c7'); this.toLetter(); return; }
     const first = state.markDone(id);
     if (id === 'c5') { this.openCurtain(true); await new Promise((r) => setTimeout(r, reduced() ? 300 : 1900)); }
@@ -849,6 +859,8 @@ class Walk {
     this.rip(this.worldPos(l), 0.8);
     gsap.to(l.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 0.35, ease: 'back.in(2)', onComplete: () => { l.visible = false; l.scale.set(1, 1, 1); } });
     const n = LEMON.ids.filter((x) => state.hasLemon(x)).length;
+    this.lemonCount.lastChild.textContent = `${n} of ${LEMON.ids.length}`;
+    this.lemonCount.setAttribute('aria-label', `Lemons found: ${n} of ${LEMON.ids.length}`);
     lemonNote(n === LEMON.ids.length ? LEMON.all : LEMON.found, n === LEMON.ids.length ? '' : `${n} of ${LEMON.ids.length}`);
     this.target = null;
   }
@@ -905,6 +917,7 @@ class Walk {
     this.post.comp.uniforms.uExposure.value = 1.12;
     const w = this.walker; w.pos.set(START.x, START.z); w.yaw = START.yaw; w.pitch = -0.04; w.enabled = false;
     this.view.ox = 0; this.view.oy = 0;
+    player.duck(false, 'story');
     this.startPrologue({ fromReset: true });
   }
 
@@ -1008,8 +1021,10 @@ class Walk {
     if (this.react) {
       const m = this.react.update(dt, this.clock);
       energy = m.energy;
-      u.uMusic.value.set(m.bass, m.mid, m.treble, m.beat).multiplyScalar(motion);
-      hu.uMusic.value.copy(u.uMusic.value);
+      u.uMusic.value.set(m.bass, m.light, m.loud, m.on);
+      // reduce motion freezes the heavy dots (no kicks)
+      u.uKick.value.set(m.kickV, m.kickH).multiplyScalar(motion > 0.5 ? 1 : 0);
+      hu.uMusic.value.copy(u.uMusic.value); hu.uKick.value.copy(u.uKick.value);
     }
     this.t += dt * (1 + 0.5 * energy * motion);
     for (const x of [u, hu]) { x.uTime.value = this.t; x.uClock.value = this.clock; x.uMotion.value = motion; x.uDensity.value = this.density; }
@@ -1029,13 +1044,13 @@ class Walk {
     }
     if (apt) {
       if (mode === 'walk' || mode === 'glide') { this.walker.update(dt); if (this.frame % 10 === 0) this.reveal(roomOf(this.cam.position.x, this.cam.position.z)); }
-      else { this.walker.smVel.multiplyScalar(0.9); this.walker.yawVel *= 0.9; this.walker.rest(); }
+      else { this.walker.smVel.multiplyScalar(0.9); this.walker.yawVel *= 0.9; this.walker.pitchVel *= 0.9; this.walker.rest(); }
       if (mode !== 'dawn') this.ambience();
       const w = innerWidth, h = innerHeight;
       if (this.view.ox || this.view.oy) this.cam.setViewOffset(w, h, this.view.ox * w, this.view.oy * h, w, h); else this.cam.clearViewOffset();
       this.cam.updateMatrixWorld();
       const right = V.set(1, 0, 0).applyQuaternion(this.cam.quaternion);
-      u.uCamVel.value.copy(this.walker.smVel).multiplyScalar(motion); u.uCamRight.value.copy(right); u.uYawVel.value = this.walker.yawVel * motion;
+      u.uCamVel.value.copy(this.walker.smVel).multiplyScalar(motion); u.uCamRight.value.copy(right); u.uYawVel.value = this.walker.yawVel * motion; u.uPitchVel.value = this.walker.pitchVel * motion;
       // practical lights: phones get the three nearest that are on
       const L = this.lights.filter((l) => l.k > 0.01).map((l) => ({ l, d: l.p.distanceTo(this.cam.position) })).sort((a, b) => a.d - b.d).slice(0, this.phone ? 3 : MAX_LIGHTS);
       u.uNL.value = L.length;

@@ -181,6 +181,7 @@ button { font: inherit; color: inherit; }
 .hint.is-hidden { opacity: 0; }
 
 /* ---------- medallions ---------- */
+.medals__lemons { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding-left: 8px; border-left: 1px solid rgba(85, 40, 111, .25); font: 500 .78rem/1 var(--sans); color: var(--plum); white-space: nowrap; }
 .medals { position: fixed; z-index: 11; left: max(8px, env(safe-area-inset-left)); top: calc(12px + var(--safe-t)); display: flex; gap: 2px; align-items: center; max-width: calc(100vw - 120px); padding: 6px 8px; border-radius: 999px; background: rgba(251, 243, 238, .78); }
 .medal { width: 20px; height: 20px; display: block; }
 .medal circle { transition: fill .5s var(--ease-out), r .5s var(--ease-out); }

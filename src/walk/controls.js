@@ -12,7 +12,7 @@ export class Walker {
     this.pos = new THREE.Vector2(x, z); this.yaw = yaw; this.pitch = -0.04;
     this.eye = 1.6; this.bob = 0; this.enabled = true; this.reduced = false;
     this.keys = new Set(); this.joy = null; this.look = null;
-    this.vel = new THREE.Vector3(); this.smVel = new THREE.Vector3(); this.yawVel = 0; this.lastYaw = yaw;
+    this.vel = new THREE.Vector3(); this.smVel = new THREE.Vector3(); this.yawVel = 0; this.lastYaw = yaw; this.pitchVel = 0; this.lastPitch = -0.04;
     this.moved = false; this.onFirstMove = null; this.onTap = null; this.onStep = null; this.speed = 0; this.foot = 0;
     this.locked = false; this.lockRefused = false; this.touchUI = false;
     this.joyEl = document.createElement('div'); this.joyEl.className = 'joy'; this.joyEl.innerHTML = '<span class="joy__knob"></span>'; this.joyEl.hidden = true;
@@ -149,6 +149,8 @@ export class Walker {
     this.smVel.lerp(this.vel, Math.min(1, dt * 4));
     const yv = (this.yaw - this.lastYaw) / Math.max(dt, 1e-3); this.lastYaw = this.yaw;
     this.yawVel += (yv - this.yawVel) * Math.min(1, dt * 5);
+    const pv = (this.pitch - this.lastPitch) / Math.max(dt, 1e-3); this.lastPitch = this.pitch;
+    this.pitchVel += (pv - this.pitchVel) * Math.min(1, dt * 5);
     // one dip of the head per step (about 2.2 steps a second at full pace);
     // the foot lands at the bottom of each dip
     if (this.speed > 0.2) {
