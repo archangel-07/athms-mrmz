@@ -22,7 +22,7 @@ export function openLetter() {
     const page = wrap.querySelector('.letter__page');
     const box = wrap.querySelector('.letter__lines');
     const yes = wrap.querySelector('.letter__yes');
-    makeLace(wrap.querySelector('.letter__side'), { theme: 'dark', layout: 'page', draw: true, dur: 1100 }); // a new pattern each time
+    makeLace(wrap.querySelector('.letter__side'), { theme: 'dark', layout: 'page', draw: true, dur: 1800 }); // a new pattern each time
     const lines = letterLines();
     const ps = lines.map((l) => {
       const p = document.createElement('p'); p.textContent = l;

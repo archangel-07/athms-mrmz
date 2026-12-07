@@ -517,7 +517,7 @@ body.panel-up .hud { opacity: 0; transform: translateY(-14px); pointer-events: n
 /* small stories (round 4.5): on a wide screen a card on the right, about 28% wide and
    centered vertically, in the lace frame (the object stays in the left two thirds); on a
    phone a bottom sheet that leaves the object clear above it */
-.note, .note.note--wide { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: auto; max-height: 46vh; max-height: 46dvh;
+.note, .note.note--wide { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: auto; max-height: 49vh; max-height: 49dvh;
   transform: translateY(105%); opacity: 1; border-radius: 18px 18px 0 0; padding: calc(30px * var(--ui-scale, 1)) 22px calc(18px + var(--safe-b)); overflow: visible;
   background: #fff; box-shadow: 0 -10px 34px -20px rgba(33, 11, 44, .6); transition: transform .5s var(--ease-out), opacity .4s var(--ease-soft); }
 .note.is-open { transform: none; }
@@ -538,6 +538,9 @@ body.panel-up .hud { opacity: 0; transform: translateY(-14px); pointer-events: n
 .lace-cv--frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .note, .note.note--wide { overflow: clip; padding: calc(36px * var(--ui-scale, 1)) calc(36px * var(--ui-scale, 1)) calc(36px * var(--ui-scale, 1) + var(--safe-b)); }
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) { .note, .note.note--wide { padding: calc(38px * var(--ui-scale, 1)); } }
+/* the inner box scrolls inside that padding (its height leaves room for it), so a tall story never runs under the lace */
+.note .note__in { max-height: calc(49dvh - 72px * var(--ui-scale, 1) - var(--safe-b)); }
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) { .note .note__in { max-height: calc(min(84dvh, 820px) - 76px * var(--ui-scale, 1)); } }
 .note > *:not(.lace-cv) { position: relative; }
 @media (prefers-reduced-motion: reduce) { .note, .note.is-open { transition: opacity .3s !important; } }
 

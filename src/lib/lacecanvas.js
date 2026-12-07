@@ -1,24 +1,13 @@
-// Lace drawn as dots, from the point lists in src/gl/lace-data.json (made by
-// scripts/lace.mjs). Dot size stays the same everywhere; a piece is scaled by
-// changing its pitch. Lace is a background or a border that runs off the edges:
-// it never boxes anything in.
+// Lace drawn as dots on a canvas, from the point lists in src/gl/lace-data.json
+// (made by scripts/lace.mjs). Dot size stays the same everywhere; a piece is
+// scaled by changing its pitch. Lace is a background or a border that runs off
+// the edges: it never boxes anything in.
 //   page:  one of five layouts each time (seeded, never the same twice in a row)
 //   strip: a vertical run of big motifs on the story panel's inner edge
-//   frame: a border around a card (small stories), clipped to the card's box
+//   frame: a border inside a card's own box (small stories)
 // Dots grow a little with a piece's scale, so big lace still reads as lace.
-// A few dots shimmer slowly.
-//
-// Round 5 rendering: one shared WebGL context draws every lace on screen (loader, login,
-// letter, story panel, settings, frames). Each lace keeps its own 2D canvas in the page
-// (so it sits in the right place in the DOM's stacking order) and copies its pixels
-// from the shared GL canvas after each draw. A lace's dots go to the GPU once, as one
-// points buffer (cached by layout, size and seed, so reopening a panel uploads nothing).
-// The reveal is one uniform: each dot has its own time along the strokes and eases in
-// over 250 ms, the whole lace in about a second. No per-dot work in JavaScript per frame.
-// Then the finished lace is kept as a picture, and the shimmer (about one dot in forty,
-// 30 fps) draws over it; it pauses when the tab or the lace is hidden, and with reduce
-// motion nothing redraws at all. Without WebGL the same dots are painted with the 2D
-// canvas (no per-dot easing).
+// A few dots shimmer slowly. With draw: true the dots appear one by one along
+// the strokes (the loading screen).
 import DATA from '../gl/lace-data.json';
 import { reduced } from './motion.js';
 
@@ -94,7 +83,7 @@ export const STRIP_B = 52;
 function stripPieces(w, h, r) {
   const out = [];
   const pool = [...DATA.big, ...DATA.small.slice(0, 3)].filter(Boolean);
-  const gap = 4 + r() * 12, pr = 3.4 + r() * 1.0;
+  const pr = 3.4 + r() * 1.0, gap = 4 + r() * 12;
   let y = -r() * 40, i = Math.floor(r() * pool.length);
   while (y < h) {
     const m = pool[i % pool.length], p = Math.min(pr, (2 * STRIP_B) / m.w);
@@ -121,86 +110,8 @@ function framePieces(w, h, r) {
   return out;
 }
 
-// ---- the shared GL lace renderer ------------------------------------------------
-const GL = { tried: false, gl: null, cv: null, prog: null, loc: null, cache: new Map() };
-const VS = `attribute vec2 aP; attribute float aT, aR, aPh;
-uniform vec2 uRes; uniform float uDpr, uRev, uSpread, uFade, uTime, uShim;
-varying float vA, vS, vCore, vEdge;
-void main() {
-  float k = clamp((uRev - aT * uSpread) / uFade, 0.0, 1.0); k = k * k * (3.0 - 2.0 * k);
-  float s = aPh >= 0.0 ? pow(max(0.0, sin(uTime * 0.7 + aPh)), 6.0) * uShim * k : 0.0;
-  float rad = aR * (0.45 + 0.55 * k);
-  float size = (s > 0.03 ? rad * 8.0 : rad * 2.0 + 1.0) * uDpr;
-  vA = k; vS = s; vCore = s > 0.03 ? 0.25 : rad * 2.0 * uDpr / size; vEdge = 2.0 / size;
-  gl_PointSize = k <= 0.0 ? 0.0 : size;
-  vec2 c = aP / uRes * 2.0 - 1.0; gl_Position = vec4(c.x, -c.y, 0.0, 1.0);
-}`;
-const FS = `precision mediump float;
-uniform vec3 uCol, uGlow; uniform float uAlpha;
-varying float vA, vS, vCore, vEdge;
-void main() {
-  float r = length(gl_PointCoord * 2.0 - 1.0);
-  float a = (1.0 - smoothstep(vCore - vEdge, vCore, r)) * uAlpha;
-  vec4 o = vec4(uCol * a, a);
-  if (vS > 0.03) { // the shimmer: a gold core and a soft halo over the dot
-    float g1 = (1.0 - smoothstep(0.375 - vEdge, 0.375, r)) * 0.85 * vS, g2 = (1.0 - smoothstep(0.85, 1.0, r)) * 0.18 * vS;
-    o = vec4(uGlow * g1, g1) + o * (1.0 - g1); o = vec4(uGlow * g2, g2) + o * (1.0 - g2);
-  }
-  if (o.a < 0.004) discard;
-  gl_FragColor = o * vA;
-}`;
-function glInit() {
-  if (GL.tried) return GL.gl;
-  GL.tried = true;
-  try {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 1;
-    const gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
-    if (!gl) return null;
-    const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
-    const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-    const loc = {}; for (const n of ['aP', 'aT', 'aR', 'aPh']) loc[n] = gl.getAttribLocation(prog, n);
-    for (const n of ['uRes', 'uDpr', 'uRev', 'uSpread', 'uFade', 'uTime', 'uShim', 'uCol', 'uGlow', 'uAlpha']) loc[n] = gl.getUniformLocation(prog, n);
-    gl.useProgram(prog); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
-    cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); GL.gl = null; GL.cache.clear(); });
-    Object.assign(GL, { gl, cv, prog, loc });
-    return gl;
-  } catch (e) { console.warn('lace: 2D fallback', e); GL.gl = null; return null; }
-}
-// one points buffer per lace layout (x, y, order, radius, shimmer phase or -1), kept for reuse
-function glBuffer(key, dots) {
-  const gl = GL.gl; let b = GL.cache.get(key);
-  if (b) { GL.cache.delete(key); GL.cache.set(key, b); return b; } // most recent last
-  const n = dots.length / 4, data = new Float32Array(n * 5);
-  for (let i = 0, j = 0; i < dots.length; i += 4, j += 5) {
-    data[j] = dots[i]; data[j + 1] = dots[i + 1]; data[j + 2] = dots[i + 2]; data[j + 3] = dots[i + 3];
-    data[j + 4] = ((i * 2654435761) >>> 0) % 40 === 0 ? (i * 0.618) % 6.283 : -1; // about one in forty shimmers
-  }
-  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-  b = { buf, n, dots }; GL.cache.set(key, b);
-  while (GL.cache.size > 12) { const [k0, v0] = GL.cache.entries().next().value; gl.deleteBuffer(v0.buf); GL.cache.delete(k0); }
-  return b;
-}
-function glDraw(b, Wp, Hp, W, H, dpr, T, rev, spread, time, shim) {
-  const gl = GL.gl, cv = GL.cv, L = GL.loc;
-  if (cv.width < Wp || cv.height < Hp) { cv.width = Math.max(cv.width, Wp); cv.height = Math.max(cv.height, Hp); }
-  const y0 = cv.height - Hp; // the top left of the GL canvas, which is what drawImage reads
-  gl.viewport(0, y0, Wp, Hp); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y0, Wp, Hp);
-  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.uniform2f(L.uRes, W, H); gl.uniform1f(L.uDpr, dpr); gl.uniform1f(L.uRev, rev); gl.uniform1f(L.uSpread, spread); gl.uniform1f(L.uFade, 0.25);
-  gl.uniform1f(L.uTime, time); gl.uniform1f(L.uShim, shim); gl.uniform1f(L.uAlpha, T.a);
-  gl.uniform3f(L.uCol, T.dot[0] / 255, T.dot[1] / 255, T.dot[2] / 255); gl.uniform3f(L.uGlow, T.glow[0] / 255, T.glow[1] / 255, T.glow[2] / 255);
-  gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
-  const st = 20; [['aP', 2, 0], ['aT', 1, 8], ['aR', 1, 12], ['aPh', 1, 16]].forEach(([n, k, o]) => { gl.enableVertexAttribArray(L[n]); gl.vertexAttribPointer(L[n], k, gl.FLOAT, false, st, o); });
-  gl.drawArrays(gl.POINTS, 0, b.n);
-  gl.disable(gl.SCISSOR_TEST);
-  return y0;
-}
-
 export function makeLace(host, opt = {}) {
-  // strips and frames use one of a few fixed seeds, so reopening finds its buffer ready
-  const seed0 = opt.layout && opt.layout !== 'page' && opt.seed == null ? 1000 + Math.floor(Math.random() * 4) * 7919 : null;
-  const o = { theme: 'light', layout: 'page', draw: false, dur: 1100, r: 0.95, seed: seed0 ?? ((Math.random() * 2 ** 31) | 0), ...opt };
+  const o = { theme: 'light', layout: 'page', draw: false, dur: 2600, r: 0.95, seed: (Math.random() * 2 ** 31) | 0, ...opt };
   const variant = o.layout !== 'page' ? 0 : o.variant ?? pick('page', 5, rng(o.seed));
   const T = THEMES[o.theme] || THEMES.light;
   const cv = document.createElement('canvas');
@@ -208,32 +119,15 @@ export function makeLace(host, opt = {}) {
   cv.setAttribute('aria-hidden', 'true');
   host.prepend(cv);
   const ctx = cv.getContext('2d');
-  const gl = glInit();
-  let dots = new Float32Array(0), shimmer = [], W = 0, H = 0, dpr = 1, raf = 0, start = 0, alive = true, key = '', seen = true;
-  let drawing = o.draw && !reduced();
-  // the finished lace, kept as a picture (copied from the GL canvas, or painted without
-  // WebGL); the shimmer then draws a few gold dots over it, so a still lace costs one copy
-  let base = null, bctx = null;
-  const bake = () => {
-    base = document.createElement('canvas'); bctx = base.getContext('2d'); base.width = cv.width; base.height = cv.height;
-    if (gl && GL.gl) { const b = GL.cache.get(key) || glBuffer(key, dots); glDraw(b, cv.width, cv.height, W, H, dpr, T, 99, spread, 0, 0); bctx.drawImage(GL.cv, 0, 0, cv.width, cv.height, 0, 0, cv.width, cv.height); }
-    else { bctx.setTransform(dpr, 0, 0, dpr, 0, 0); paint(bctx, 1); }
-    shimmer = []; for (let i = 0; i < dots.length; i += 4) if (((i * 2654435761) >>> 0) % 40 === 0) shimmer.push(i);
-  };
-  const spread = Math.max(0.2, o.dur / 1000 - 0.25); // the last dot starts 250 ms before the end
-  const stats = (window.__lace ||= { ms: 0, frames: 0, layout: 0, dots: 0, inst: 0 });
-  // caps by viewport: a phone gets fewer lace dots than a desktop
-  const cap = Math.round(Math.min(26000, Math.max(5000, innerWidth * innerHeight / 45)));
+  let dots = new Float32Array(0), shimmer = [], W = 0, H = 0, dpr = 1, raf = 0, start = 0, drawing = o.draw && !reduced(), alive = true;
+  const base = document.createElement('canvas'), bctx = base.getContext('2d');
 
   const layout = () => {
-    const t0 = performance.now();
     // the canvas's own layout size (a strip is narrower than its host); untransformed
-    if (!cv.clientWidth && getComputedStyle(cv).display === 'none') { stats.layout += performance.now() - t0; return; } // hidden here (a phone's panel has no strip): nothing to build
+    if (!cv.clientWidth && getComputedStyle(cv).display === 'none') return; // hidden here (a phone's panel has no strip): nothing to build
     W = Math.max(1, cv.clientWidth || host.clientWidth); H = Math.max(1, cv.clientHeight || host.clientHeight);
     dpr = Math.min(2, devicePixelRatio || 1);
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    key = `${o.layout}|${variant}|${o.seed}|${Math.round(W)}|${Math.round(H)}|${o.r}`;
-    if (gl && GL.cache.has(key)) { dots = GL.cache.get(key).dots; base = null; stats.layout += performance.now() - t0; return; } // built before: nothing to do
+    cv.width = base.width = Math.round(W * dpr); cv.height = base.height = Math.round(H * dpr);
     const r = rng(o.seed); // same layout on every resize of this instance
     const pieces = o.layout === 'strip' ? stripPieces(W, H, r) : o.layout === 'frame' ? framePieces(W, H, r) : pagePieces(W, H, r, variant);
     const list = [];
@@ -253,17 +147,15 @@ export function makeLace(host, opt = {}) {
         if (X > m0 && Y > m0 && X < W - m0 && Y < H - m0) list.push(X, Y, i / pp.length, rad);
       }
     }
-    // over the cap: keep an even share (fixed by index, so it never flickers)
-    let arr = list;
-    if (list.length / 4 > cap) { const k = cap / (list.length / 4); arr = []; for (let i = 0, j = 0; i < list.length; i += 4, j++) if (Math.floor((j + 1) * k) > Math.floor(j * k)) arr.push(list[i], list[i + 1], list[i + 2], list[i + 3]); }
-    dots = new Float32Array(arr);
-    stats.dots += dots.length / 4; stats.inst++;
-    base = null;
-    if (gl) glBuffer(key, dots);
-    stats.layout += performance.now() - t0;
+    dots = new Float32Array(list);
+    // a few dots shimmer: about one in forty
+    shimmer = [];
+    for (let i = 0; i < dots.length; i += 4) if (((i * 2654435761) >>> 0) % 40 === 0) shimmer.push(i);
+    bctx.setTransform(dpr, 0, 0, dpr, 0, 0); bctx.clearRect(0, 0, W, H);
+    paint(bctx, 1);
   };
   const col = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-  // 2D fallback: draw dots whose stroke order is below `upto` (0..1, per piece)
+  // draw dots whose stroke order is below `upto` (0..1, per piece)
   function paint(c, upto) {
     c.fillStyle = col(T.dot, T.a);
     c.beginPath();
@@ -277,42 +169,29 @@ export function makeLace(host, opt = {}) {
   const frame = (t) => {
     raf = 0;
     if (!alive) return;
-    const t0 = performance.now(); try { draw(t); } finally { stats.ms += performance.now() - t0; stats.frames++; }
-  };
-  const draw = (t) => {
     if (t - last < 33 && !drawing) { raf = requestAnimationFrame(frame); return; } // shimmer at ~30 fps
     last = t;
-    const el = (t - start) / 1000, shim = reduced() ? 0 : 1;
-    if (drawing && el >= o.dur / 1000) drawing = false;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
-    if (drawing && gl && GL.gl) { // the reveal: one uniform, every dot easing in on its own time
-      const b = GL.cache.get(key) || glBuffer(key, dots);
-      glDraw(b, cv.width, cv.height, W, H, dpr, T, el, spread, 0, 0);
-      ctx.drawImage(GL.cv, 0, 0, cv.width, cv.height, 0, 0, cv.width, cv.height);
-    } else if (drawing) { const k = Math.min(1, el / (o.dur / 1000)); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); paint(ctx, k); }
-    else {
-      if (!base) bake();
-      ctx.drawImage(base, 0, 0);
-      if (shim) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const s = t / 1000;
-        for (const i of shimmer) {
-          const ph = (i * 0.618) % 6.283, a = Math.max(0, Math.sin(s * 0.7 + ph)) ** 6;
-          if (a < 0.03) continue;
-          ctx.fillStyle = col(T.glow, 0.85 * a); ctx.beginPath(); ctx.arc(dots[i], dots[i + 1], dots[i + 3] * 1.5, 0, 7); ctx.fill();
-          ctx.fillStyle = col(T.glow, 0.18 * a); ctx.beginPath(); ctx.arc(dots[i], dots[i + 1], dots[i + 3] * 4, 0, 7); ctx.fill();
-        }
+    if (drawing) {
+      const k = Math.min(1, (t - start) / o.dur);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); paint(ctx, k * k * (3 - 2 * k));
+      if (k >= 1) drawing = false;
+    } else ctx.drawImage(base, 0, 0);
+    if (!drawing && !reduced()) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const s = t / 1000;
+      for (const i of shimmer) {
+        const ph = (i * 0.618) % 6.283, a = Math.max(0, Math.sin(s * 0.7 + ph)) ** 6;
+        if (a < 0.03) continue;
+        ctx.fillStyle = col(T.glow, 0.85 * a); ctx.beginPath(); ctx.arc(dots[i], dots[i + 1], dots[i + 3] * 1.5, 0, 7); ctx.fill();
+        ctx.fillStyle = col(T.glow, 0.18 * a); ctx.beginPath(); ctx.arc(dots[i], dots[i + 1], dots[i + 3] * 4, 0, 7); ctx.fill();
       }
     }
-    // keep going while it draws or shimmers, and only while it can be seen
-    if (!document.hidden && cv.isConnected && seen && (drawing || shim)) raf = requestAnimationFrame(frame);
+    if (!document.hidden && cv.isConnected && (drawing || !reduced())) raf = requestAnimationFrame(frame);
   };
   const kick = () => { if (!raf && alive) raf = requestAnimationFrame(frame); };
-  // a GL context loss mid-way: the next frame rebuilds the buffer from the kept dots
   const ro = new ResizeObserver(() => { layout(); kick(); });
   ro.observe(host);
-  const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) kick(); });
-  io.observe(cv);
   const vis = () => { if (!document.hidden) kick(); };
   document.addEventListener('visibilitychange', vis);
   layout();
@@ -321,6 +200,6 @@ export function makeLace(host, opt = {}) {
   return {
     el: cv,
     redraw() { drawing = !reduced(); start = performance.now(); kick(); },
-    stop() { alive = false; ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', vis); cancelAnimationFrame(raf); cv.remove(); },
+    stop() { alive = false; ro.disconnect(); document.removeEventListener('visibilitychange', vis); cancelAnimationFrame(raf); cv.remove(); },
   };
 }
