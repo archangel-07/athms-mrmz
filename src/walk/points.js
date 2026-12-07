@@ -6,13 +6,14 @@ import * as THREE from 'three';
 import { MeshSurfaceSampler } from 'three/examples/jsm/math/MeshSurfaceSampler.js';
 import { zoneOf, roomOf, ROOMS } from './world.js';
 
-// music groups by share (round 4.5): heavy vertical 4%, heavy horizontal 4%,
-// light 17%, regular 72%, camera 3%; picked from a hash of the dot's position.
-// Key objects and characters never take heavy or camera drift (they stay whole).
-const groupOf = (p, still) => {
+// music groups by share: heavy 8% (2 and 3, the same since round 5), light 17%,
+// regular 72%, camera 3%; picked from a hash of the dot's position. Characters (the
+// prologue's people, the tub's silhouettes) never take heavy or camera drift; key
+// objects take heavy (with the smallest cap) but no camera drift.
+const groupOf = (p, still, key) => {
   const h = Math.sin(p.x * 12.9898 + p.y * 78.233 + p.z * 37.719) * 43758.5453, r = h - Math.floor(h);
   const g = r < 0.04 ? 2 : r < 0.08 ? 3 : r < 0.25 ? 1 : r < 0.97 ? 0 : 4;
-  return still && g !== 1 ? 0 : g;
+  return (still && g !== 1) || (key && g === 4) ? 0 : g;
 };
 // Dot density per area by class (round 4.5): surfaces 1.5x, furniture and props 2.5x,
 // key objects and characters 5x (of the old base). Every dot has the same world size in the dots look; the classic
@@ -194,7 +195,7 @@ export function sampleMesh(mesh, perM2, material, light, keep = null) {
   const total = n + ne;
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
   const aA = new Float32Array(total * 4), aB = new Float32Array(total * 3), aC = new Float32Array(total * 4);
-  const room0 = mesh.userData.room, still = mesh.userData.cls === 'key';
+  const room0 = mesh.userData.room, still = !!mesh.userData.still, isKey = mesh.userData.cls === 'key';
   const clsI = CLASS[mesh.userData.cls]?.i ?? 1; // aC.x = room + 10 edge + 100 class (surfaces thin first)
   const sizeK = 1 / Math.sqrt(dens); // classic only
   const sampler = mesh.userData.sampler || new MeshSurfaceSampler(mesh).build(); delete mesh.userData.sampler;
@@ -211,9 +212,9 @@ export function sampleMesh(mesh, perM2, material, light, keep = null) {
     col.set([tmpC.r * k, tmpC.g * k, tmpC.b * k], i * 3);
     const L = light(wp, wn);
     const r = Math.random(), a = Math.random();
-    aA.set([L.sun, L.ao, r, groupOf(wp, still)], i * 4);
+    aA.set([L.sun, L.ao, r, groupOf(wp, still, isKey)], i * 4);
     aB.set([look.emissive, zoneOf(wp.x, wp.z), (edge ? 0.55 : 1) * sizeK], i * 3);
-    aC.set([(room0 ?? ROOMS[roomOf(wp.x, wp.z)]) + (edge ? 10 : 0) + 100 * clsI, Math.random(), 0.02 + 0.3 * a * a * a, Math.random()], i * 4);
+    aC.set([(room0 ?? ROOMS[roomOf(wp.x, wp.z)]) + (edge ? 10 : 0) + 100 * clsI, Math.random(), 0.05 + 0.95 * a ** 2.5, Math.random()], i * 4); // heavy: share of the cap (median about 0.2), group
   };
   // blue-noise spacing: dart throwing with a hard minimum distance (a Poisson disc
   // at about 70% of the mean spacing), so dots never clump, overlap or line up

@@ -206,7 +206,9 @@ class Walk {
     if (this.begun) return;
     this.begun = true;
     this.gearBtn.hidden = false;
-    try { this.react = makeReactor(Howler.ctx, Howler.masterGain); } catch (e) { console.warn('no analyser', e); }
+    // the beat grid follows the playing song's own clock (its opaque id picks the beat map)
+    const songNow = () => { const s = player.song, el = player.el; return s && el ? { id: s.f, t: el.currentTime, playing: !el.paused && !player.switching } : null; };
+    try { this.react = makeReactor(Howler.ctx, Howler.masterGain, songNow); } catch (e) { console.warn('no analyser', e); }
     this.boothPhotos(); this.preloadStories();
     if (!state.get().seenPrologue) this.startPrologue();
     else { this.u.uGlobalFade.value = 0; this.enterWalk(); gsap.to(this.u.uGlobalFade, { value: 1, duration: 1.2, ease: 'sine.inOut' }); }
@@ -362,7 +364,7 @@ class Walk {
     const meshes = []; H0.root.traverse((o) => { if (o.isMesh) meshes.push(o); });
     const light = lightFns(null, H0.colliders, HALL.h);
     // people are characters (5x, finer dots); doors, panels and fixtures are props
-    const people = new Set(); for (const g of [H0.him, H0.her, ...H0.crowd]) g.traverse((o) => o.isMesh && people.add(o));
+    const people = new Set(); for (const g of [H0.him, H0.her, ...H0.crowd]) g.traverse((o) => { if (o.isMesh) { people.add(o); o.userData.still = true; } }); // characters: no heavy or camera drift
     const clsH = (m) => { const k = m.userData.look.kind; return k === 'wall' || k === 'floor' || k === 'ceil' ? 'surf' : people.has(m) ? 'key' : 'prop'; };
     const two = new Set(); for (const g of [H0.him, H0.her]) g.traverse((o) => o.isMesh && two.add(o));
     // the two of them are the whole scene up close: 2.5x the key density on top
@@ -801,7 +803,44 @@ class Walk {
     if (l && !state.hasLemon('tub')) { l.visible = true; l.scale.setScalar(0.01); gsap.to(l.scale, { x: 1, y: 1, z: 1, duration: 0.6, delay: 1.1, ease: 'back.out(2)' }); }
   }
 
+  // ?debug=range: rulers at the three caps (surface, furniture, key object) a step in
+  // front of her, sliders that change the caps live, a button that holds every heavy group
+  // at the top, and the measured counter, couch seat and mug in the console
+  rangeDebug() {
+    if (this._range || params.get('debug') !== 'range') return;
+    const u = this.u.uHeavy.value, top = (o) => new THREE.Box3().setFromObject(o).max.y;
+    const mugH = (() => { let h = 0; this.objs.gaming.traverse((o) => { if (o.isMesh && o.geometry.type === 'CylinderGeometry' && o.geometry.parameters.radiusTop === 0.04) h = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).y; }); return h; })();
+    const seat = Math.max(...this.objs.couch.userData.cushions.map(top));
+    // the worktop: the highest thin, wide slab of the counter run under 1.2 m (not its wall shelf)
+    let work = 0; this.objs.counter.traverse((o) => { if (!o.isMesh) return; const b = new THREE.Box3().setFromObject(o), z = b.getSize(new THREE.Vector3()); if (z.y < 0.08 && z.x > 1 && b.max.y < 1.2) work = Math.max(work, b.max.y); });
+    console.log(`range: counter top ${work.toFixed(3)} m, couch seat ${seat.toFixed(3)} m, mug ${mugH.toFixed(3)} m · caps: surfaces ${u.y} m, furniture ${u.z} m, key objects ${u.w} m`);
+    const cols = ['#E8C77A', '#BC96E6', '#A4031F'], bars = [];
+    [u.y, u.z, u.w].forEach((h, i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.025, 1, 0.025), new THREE.MeshBasicMaterial({ color: cols[i] })); this.root.add(m); bars.push(m); });
+    // the rulers stand on the floor a step and a half in front of her, wherever she is
+    const fit = () => {
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.cam.quaternion).setY(0).normalize(), side = new THREE.Vector3(-fwd.z, 0, fwd.x);
+      bars.forEach((m, i) => { const h = Math.max(0.005, [u.y, u.z, u.w][i]); m.position.copy(this.cam.position).addScaledVector(fwd, 1.4).addScaledVector(side, (i - 1) * 0.3); m.scale.y = h; m.position.y = h / 2; });
+    };
+    fit();
+    const el = document.createElement('div'); el.className = 'range-dbg';
+    el.style.cssText = 'position:fixed;z-index:60;left:12px;bottom:12px;padding:10px 12px;border-radius:12px;background:rgba(251,243,238,.95);font:12px var(--sans);color:#55286F;display:grid;gap:6px;';
+    const row = (label, k, col) => {
+      const r = document.createElement('label'); r.style.cssText = 'display:grid;grid-template-columns:14px 80px 140px 50px;align-items:center;gap:6px;';
+      r.innerHTML = `<span style="color:${col}">■</span><span>${label}</span>`;
+      const inp = document.createElement('input'); inp.type = 'range'; inp.min = 0; inp.max = 1.5; inp.step = 0.01; inp.value = u[k];
+      const out = document.createElement('output'); out.textContent = `${(+u[k]).toFixed(2)} m`;
+      inp.oninput = () => { u[k] = +inp.value; out.textContent = `${u[k].toFixed(2)} m`; fit(); };
+      r.append(inp, out); el.append(r);
+    };
+    row('surfaces', 'y', cols[0]); row('furniture', 'z', cols[1]); row('key objects', 'w', cols[2]);
+    const hold = document.createElement('button'); hold.type = 'button'; hold.textContent = 'Hold every group at the top';
+    hold.onclick = () => { fit(); this.dbgLift = !this.dbgLift; hold.textContent = this.dbgLift ? 'Let them go' : 'Hold every group at the top'; };
+    el.append(hold); document.getElementById('app').append(el);
+    this._range = { el, bars };
+  }
+
   enterWalk() {
+    this.rangeDebug();
     dispatchEvent(new Event('ofy:hub'));
     state.set('seenPrologue', true);
     this.mode = 'walk';
@@ -1430,14 +1469,19 @@ class Walk {
       energy = m.energy;
       u.uMusic.value.set(m.bass, m.light, m.loud, m.on);
       const km = this.kickMot = ease(this.kickMot ?? motion, reduced() ? 0 : 1, 0.9); // reduce motion eases the heavy dots home, slowly
-      u.uKick.value.set(m.kickV * km, m.kickH * km, m.fall, 0);
-      hu.uMusic.value.copy(u.uMusic.value); hu.uKick.value.copy(u.uKick.value);
-      if (this.dbgText && this.frame % 60 === 0 && params.has('debug')) { // hit rate per song in ?debug
-        const title = document.querySelector('.np__title, .pill__title')?.textContent || '', st = this.songStat;
+      // ?debug=range can hold every group at the top (eased, like everything else)
+      const lift = this.dbgLiftS = ease(this.dbgLiftS ?? 0, this.dbgLift ? 1 : 0, 2);
+      const g = m.beat.g.map((v) => v + (1 - v) * lift);
+      u.uBeat0.value.set(g[0] * km, g[1] * km, g[2] * km, g[3] * km); u.uBeat1.value.set(g[4] * km, g[5] * km, g[6] * km, g[7] * km);
+      u.uHeavy.value.x = m.beat.meter;
+      for (const k of ['uBeat0', 'uBeat1', 'uHeavy']) hu[k].value.copy(u[k].value);
+      hu.uMusic.value.copy(u.uMusic.value);
+      if (params.has('debug') && this.frame % 60 === 0) { // the grid per song in ?debug
+        const title = player.song?.title || '', st = this.songStat, b = m.beat;
         if (!st || st.title !== title) {
-          if (st && this.clock - st.t0 > 5) console.log(`heavy hits: ${((m.onsets - st.n0) / (this.clock - st.t0)).toFixed(2)}/s over ${Math.round(this.clock - st.t0)} s · ${st.title} (swell lean ${m.fall.toFixed(2)})`);
-          this.songStat = { title, n0: m.onsets, t0: this.clock };
-        } else if (this.frame % 900 === 0) console.log(`heavy hits ${m.rate().toFixed(2)}/s (last 10 s), ${m.onsets} in all · ${title}`);
+          if (title) console.log(`heavy: ${b.mapped ? 'beat map' : 'live onsets'}, ${(60 / b.plan.P).toFixed(1)} bpm, ${b.plan.N} groups, rise ${b.plan.R.toFixed(2)} s, fall ${b.plan.F.toFixed(2)} s, every ${b.plan.bars} bar(s) · ${title}`);
+          this.songStat = { title };
+        }
       }
     }
     this.t += ds * (1 + 0.5 * energy * motion);

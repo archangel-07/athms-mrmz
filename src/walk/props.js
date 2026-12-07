@@ -667,8 +667,9 @@ export function tub() {
   const sil = [];
   for (const [x, s] of [[-0.3, 1], [0.25, 0.92]]) {
     const p = grp(curtain, x, -0.15, -0.09);
-    put(p, new THREE.CapsuleGeometry(0.15 * s, 0.32 * s, 4, 12), { color: '#9C86B8', density: 3, edges: false, own: true, fade: true }, 0, 0, 0).scale.z = 0.3;
-    put(p, sph(0.1 * s, 14, 10), { color: '#9C86B8', density: 3, edges: false, own: true, fade: true }, 0, 0.36 * s, 0).scale.z = 0.4;
+    const body = put(p, new THREE.CapsuleGeometry(0.15 * s, 0.32 * s, 4, 12), { color: '#9C86B8', density: 3, edges: false, own: true, fade: true }, 0, 0, 0); body.scale.z = 0.3;
+    const head = put(p, sph(0.1 * s, 14, 10), { color: '#9C86B8', density: 3, edges: false, own: true, fade: true }, 0, 0.36 * s, 0); head.scale.z = 0.4;
+    body.userData.still = head.userData.still = true; // characters: no heavy or camera drift
     sil.push(p);
   }
   g.userData = { water, curtain, sil, lemonSpot: new THREE.Vector3(0.45, 0.545, 0.33) }; // on the front rim

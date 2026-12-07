@@ -140,3 +140,22 @@ the heads at least 1 cm clear (5% margin on their radii).
 - The loader and the login share one lace pattern: `lacePair()` picks a seed and a variant (never the last one, remembered in localStorage) for both.
 - Prologue captions on a phone held sideways: one bar sized from the height (at most 22% of it), the Next button beside it.
 - Classic look: label and toggle only.
+
+## Round 5: flow and finish
+
+### Controls and fixes
+- Joystick: the resting base (and a ring 1.5x its size) takes the thumb itself and stays put; anywhere else on the lower left the base still floats to the thumb. Moves and lifts are heard on the window, so one thumb walks while the other looks. `scratchpad joy5` style check: real CDP touches in 390x844 and 844x390.
+- Reach: 2 m (eye to the near side of the target), still with the line-of-sight rays. `scripts/check-reach.cjs` now fails anything picked beyond 2.3 m.
+- The first lemon sits on the bedroom bookshelf's third shelf, between the frame and the books (its id stays `desk`, so saved progress still counts).
+- Keyboard sound: +6 dB (sprite volume 0.45 to 0.9; the take peaks at -3 dBFS).
+- Clock: `boost` on a look multiplies its dots per area on top of its class. The dial: cream face (3x), burgundy ticks and gold glowing hands (5x), a gold rim. While the hands turn the camera glides square to the dial (0.7 m), then back. A story's close-up layer takes no music drift.
+- Tab icon: a lily in the lemon icon's style (burgundy, paper disc): `public/favicon.svg`, `favicon-32.png`, `apple-touch-icon.png` (`node scripts/icons.mjs`).
+
+### Heavy dots: tempo-locked
+- Beat maps: `node scripts/beatmap.mjs` (needs librosa locally: `pip install librosa`; `BEATMAP_PY` picks the Python) runs `scripts/beatmap.py` on each original in `private/songs/` and writes `src/audio/beatmaps.json`, keyed by the song's opaque file id: meter, first downbeat, median period and every beat time (ms deltas). Numbers only. Meter: the beat-level accent (40-160 Hz energy and onset strength) compared at 2, 3 and 4 beats a bar; 4 unless 3 is clearly stronger; a fast three is read as 6/8 and counted in its two main beats. Overrides by title in `private/beatmap-overrides.json` (`tempo`, `meter`, `offset`).
+- Runtime (`src/walk/beat.js`): follows the playing element's `currentTime` through the beat list (binary search), so seeking and song changes stay on the grid. A song without a map falls back to live onsets in 60 to 600 Hz (spectral flux, adaptive threshold, 250 ms gap), counted in fours.
+- Groups: the heavy dots (8%) split evenly by a baked random (`aC.w`) into as many groups as the bar has beats. Group k lifts on beat k: rise over max(0.7 s, one beat) with an ease that starts at rest, then floats back down over the rest of its cycle (at least 2 s), home 40 ms before its next turn. If a bar is too short for that, every second (or third) bar.
+- Height: a skewed share of the class cap (`aC.z` = 0.05 + 0.95 a^2.5, median about 0.2): surfaces 0.9 m (a counter top, measured 0.895 m), furniture 0.45 m (the couch seat, 0.46 m), key objects 0.10 m (the desk mug, 0.095 m), times the 60 to 600 Hz energy at that beat against the song's running level (at least 35%). Up, or down under a table top; never into its own surface. 30% of each group follow a slow spiral sideways and in depth that depends on the lift alone, so they come down the way they went up.
+- Exempt: the prologue's people, the tub's silhouettes, and an open story's close-up layer. Key objects take no camera drift.
+- No jumps: the curve starts and ends at rest; a seek, a song change or a hidden tab is carried by an offset that a critically damped spring takes back to zero; a meter change waits until every group is home; pausing fades everything home. `node scripts/check-beat.mjs` checks all of it frame by frame at 60 fps (4/4 and 3/4 grids and every song's map).
+- `?debug`: logs map or live, tempo, groups, rise, fall and bars per song. `?debug=range`: rulers at the three caps in front of her, sliders for the caps, a button that holds every group at the top, and the measured counter, couch seat and mug in the console.

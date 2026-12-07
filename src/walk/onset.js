@@ -1,4 +1,4 @@
-// Onsets for the heavy dots: spectral flux across 60 Hz to 1 kHz (the positive change
+// Onsets (round 5: only the fallback for a song without a beat map, in 60 to 600 Hz): spectral flux (the positive change
 // between successive spectra), against an adaptive threshold (running mean plus a
 // multiple of the running deviation), at least 250 ms apart. Catches kicks, bass
 // notes, low plucks and piano strikes (round 4.5: 2.1 to 2.9 hits/s on all 18 songs). Pure, so the tuning script
