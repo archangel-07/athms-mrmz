@@ -1398,9 +1398,16 @@ class Walk {
       const m = this.react.update(dt, this.clock);
       energy = m.energy;
       u.uMusic.value.set(m.bass, m.light, m.loud, m.on);
-      u.uKick.value.set(m.kickV, m.kickH).multiplyScalar(motion); // reduce motion eases the heavy dots home
+      const km = this.kickMot = ease(this.kickMot ?? motion, reduced() ? 0 : 1, 0.9); // reduce motion eases the heavy dots home, slowly
+      u.uKick.value.set(m.kickV * km, m.kickH * km, m.fall, 0);
       hu.uMusic.value.copy(u.uMusic.value); hu.uKick.value.copy(u.uKick.value);
-      if (this.dbgText && this.frame % 900 === 0 && params.has('debug')) console.log(`heavy hits ${m.rate().toFixed(2)}/s (last 10 s), ${m.onsets} in all · ${document.querySelector('.np__title, .pill__title')?.textContent || ''}`);
+      if (this.dbgText && this.frame % 60 === 0 && params.has('debug')) { // hit rate per song in ?debug
+        const title = document.querySelector('.np__title, .pill__title')?.textContent || '', st = this.songStat;
+        if (!st || st.title !== title) {
+          if (st && this.clock - st.t0 > 5) console.log(`heavy hits: ${((m.onsets - st.n0) / (this.clock - st.t0)).toFixed(2)}/s over ${Math.round(this.clock - st.t0)} s · ${st.title} (swell lean ${m.fall.toFixed(2)})`);
+          this.songStat = { title, n0: m.onsets, t0: this.clock };
+        } else if (this.frame % 900 === 0) console.log(`heavy hits ${m.rate().toFixed(2)}/s (last 10 s), ${m.onsets} in all · ${title}`);
+      }
     }
     this.t += ds * (1 + 0.5 * energy * motion);
     this.densS = ease(this.densS ?? (this.userDensity ?? 1), this.userDensity ?? 1, 1.5);

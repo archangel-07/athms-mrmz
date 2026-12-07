@@ -59,7 +59,7 @@ export function makePointMaterial() {
     uNL: { value: 0 },
     uCamVel: { value: new THREE.Vector3() }, uCamRight: { value: new THREE.Vector3(1, 0, 0) }, uYawVel: { value: 0 }, uPitchVel: { value: 0 },
     uMusic: { value: new THREE.Vector4() }, // x bass level, y light (mids + treble, smoothed), z swell (smoothed loudness), w music on (0..1)
-    uKick: { value: new THREE.Vector2() }, // heavy dots: the vertical and horizontal springs' displacement (they take turns)
+    uKick: { value: new THREE.Vector4() }, // heavy dots: vertical and horizontal springs' displacement (they take turns), z: lean on the swell (few hits)
     uViewH: { value: 900 }, // drawing buffer height (px): heavy dots travel in screen terms
     uStrength: { value: 1 }, // master music reactivity (debug panel only)
     uRip: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -99, 0, -99)) },
@@ -83,7 +83,7 @@ export function makePointMaterial() {
       uniform float uTime, uClock, uMotion, uDensity, uSize, uProj, uMaxPx, uFill, uYawVel, uPitchVel, uFogNear, uFogFar, uHaze, uPulse, uGlobalFade, uGlow, uOpacity, uHoleMode;
       uniform float uViewH, uStrength, uClassic, uDotScale, uSizeMul, uMinPx, uThin;
       uniform vec4 uHole, uReveal;
-      uniform vec2 uKick;
+      uniform vec4 uKick;
       uniform vec3 uSunDir, uSunCol, uSky, uGround, uCamVel, uCamRight, uFogCol;
       uniform vec4 uLPos[${MAX_LIGHTS}], uLCol[${MAX_LIGHTS}];
       uniform int uNL;
@@ -110,14 +110,15 @@ export function makePointMaterial() {
         float sz = 1.0;
         float glow = 0.0;
         vec3 drift = vec3(0.0);
-        if (grp < 0.5) { // regular: a slow, wide, floaty sway; neighbours move together
-          vec3 q = wp.xyz * 0.9 + rnd * 0.6;
-          drift = vec3(sin(uTime * 0.21 + q.y * 1.7 + q.z), sin(uTime * 0.17 + q.x * 1.3 + 2.0) * 0.7, sin(uTime * 0.19 + q.x + q.y * 1.1 + 4.0));
-          drift += vec3(sin(uTime * 0.33 + q.z * 2.3), sin(uTime * 0.29 + q.y * 2.1), sin(uTime * 0.31 + q.x * 2.7)) * 0.4;
-          drift *= 0.012 * (1.0 + 0.9 * uMusic.z * S);
-        } else if (grp < 1.5) { // light: a gentle pulse; with music it follows the mids and treble, a third of them glow
+        if (grp < 0.5) { // regular: a slow, wide, floaty sway; every dot on its own phases and
+          // directions (three decorrelated low-frequency fields), so nothing moves as one sheet
+          vec3 ph = h3(rnd * 17.3 + s2 * 5.1) * 6.2832, fr = 0.1 + 0.12 * h3(s2 * 31.7 + rnd * 2.3);
+          vec3 ph2 = h3(s2 * 13.9 + rnd * 41.3) * 6.2832;
+          drift = sin(uTime * fr + ph) + 0.55 * sin(uTime * fr.yzx * 1.71 + ph2) + 0.3 * sin(uTime * fr.zxy * 2.63 + ph.yzx);
+          drift *= 0.015 * (1.0 + 0.9 * uMusic.z * S);
+        } else if (grp < 1.5) { // light: a gentle pulse; with music it follows the mids and treble, one in six glows
           sz *= 1.0 + 0.12 * sin(uClock * 1.3 + rnd * 60.0) + 0.55 * uMusic.y * S;
-          if (s2 < 0.125) glow = uMusic.y * 0.9 * S; // one in eight glows, the rest only pulse
+          if (s2 < 0.1667) glow = uMusic.y * 0.9 * S;
           drift = vec3(sin(uTime * 0.5 + rnd * 40.0), sin(uTime * 0.43 + rnd * 31.0), sin(uTime * 0.47 + rnd * 23.0)) * 0.006;
         } else if (grp < 3.5) { // heavy: a slow excursion out and home again, and the music springs
           float per = mix(8.0, 30.0, aC.w), ph = fract(uTime / per + rnd * 7.0);
@@ -126,14 +127,26 @@ export function makePointMaterial() {
           float dir = s2 < 0.5 ? -1.0 : 1.0;
           if (dot(axis * dir, n) < -0.05) dir = -dir; // never into its own surface
           float idle = e * aC.z * (1.0 - 0.6 * uMusic.w);
-          // each dot's share of the group's push: most modest, one in five travels far
-          // (up to about half the screen height at its distance)
-          float ha = fract(rnd * 91.7 + s2 * 13.1);
-          float frac = ha < 0.2 ? mix(0.18, 0.5, ha * 5.0) : mix(0.015, 0.07, (ha - 0.2) * 1.25);
+          // each dot's share of the group's push: 30% travel far (up to about 40% of the
+          // screen height at their distance), the rest modestly
+          float ha = fract(rnd * 91.7 + s2 * 13.1), far = step(ha, 0.3);
+          float frac = far > 0.5 ? mix(0.14, 0.4, ha / 0.3) : mix(0.012, 0.06, (ha - 0.3) / 0.7);
           float reach = frac * dCam * uViewH / uProj;
-          float kick = reach * S * (grp < 2.5 ? uKick.x : uKick.y);
-          float lift = 0.035 * uMusic.z * S * (0.4 + aC.z * 3.0);
-          drift = axis * dir * (idle + kick) + vec3(0.0, n.y < -0.5 ? -1.0 : 1.0, 0.0) * lift;
+          float k = S * (grp < 2.5 ? uKick.x : uKick.y); // the spring: 0 at home, out and back with no overshoot
+          // a curved path that winds around the axis (into depth too) and unwinds on the way
+          // home: the spiral's radius and angle both follow k, so k = 0 is the exact origin
+          vec3 fw = normalize(cameraPosition - wp.xyz);
+          vec3 u1 = normalize(cross(axis, fw) + vec3(1e-4, 0.0, 0.0)), u2 = cross(axis, u1);
+          float turns = (far > 0.5 ? 0.8 : 0.35) * (fract(s2 * 7.7) < 0.5 ? -1.0 : 1.0);
+          float th = k * turns * 6.2832 + rnd * 6.2832;
+          float rr = reach * k * (far > 0.5 ? 0.32 : 0.18) * smoothstep(0.0, 0.25, k);
+          vec3 path = axis * dir * reach * k + (u1 * cos(th) + u2 * sin(th)) * rr;
+          path -= n * min(0.0, dot(path, n)); // never through its own surface
+          // depth drift for every heavy dot, the far travellers most
+          path += fw * reach * k * (far > 0.5 ? 0.22 : 0.08) * sin(th * 0.5 + s2 * 3.0);
+          // a slow lift on the loudness swell, stronger when a song gives few hits
+          float lift = 0.035 * uMusic.z * S * (0.4 + aC.z * 3.0) * (1.0 + 1.6 * uKick.z);
+          drift = axis * dir * idle + path + vec3(0.0, n.y < -0.5 ? -1.0 : 1.0, 0.0) * lift;
         } else { // camera: barely moves; trails a little on turns and pans
           float dist = min(dCam, 5.0);
           drift = -(uCamRight * uYawVel * 0.045 + vec3(0.0, 1.0, 0.0) * uPitchVel * 0.035) * dist * (0.35 + rnd);

@@ -1,11 +1,11 @@
-// Onsets for soft songs: spectral flux across 60 Hz to 6 kHz (the positive change
+// Onsets for the heavy dots: spectral flux across 60 Hz to 1 kHz (the positive change
 // between successive spectra), against an adaptive threshold (running mean plus a
-// multiple of the running deviation), at least 250 ms apart. Catches plucks, drum
-// hits, vocal entries and piano strikes, not just bass. Pure, so the tuning script
+// multiple of the running deviation), at least 250 ms apart. Catches kicks, bass
+// notes, low plucks and piano strikes (round 4.5: 2.1 to 2.9 hits/s on all 18 songs). Pure, so the tuning script
 // (scripts/onsets.mjs) runs the very same code over decoded songs.
 //   bins: Uint8Array of an AnalyserNode (smoothing 0), hz: Hz per bin
 //   returns 0, or the onset's strength normalized by this song's typical onset (about 0.4 to 1.6)
-export const ONSET = { lo: 60, hi: 6000, K: 1.6, gap: 0.25, tau: 1.6, floor: 0.0035 };
+export const ONSET = { lo: 60, hi: 1000, K: 1.6, gap: 0.25, tau: 1.6, floor: 0.0035 };
 
 export function makeOnset(hz, o = ONSET) {
   const a = Math.max(1, Math.floor(o.lo / hz)), b = Math.max(a + 1, Math.ceil(o.hi / hz));

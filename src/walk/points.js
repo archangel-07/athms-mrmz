@@ -6,12 +6,12 @@ import * as THREE from 'three';
 import { MeshSurfaceSampler } from 'three/examples/jsm/math/MeshSurfaceSampler.js';
 import { zoneOf, roomOf, ROOMS } from './world.js';
 
-// music groups by share (round 4): heavy vertical 5%, heavy horizontal 5%,
-// light 15%, regular 73%, camera 2%; picked from a hash of the dot's position.
+// music groups by share (round 4.5): heavy vertical 4%, heavy horizontal 4%,
+// light 17%, regular 72%, camera 3%; picked from a hash of the dot's position.
 // Key objects and characters never take heavy or camera drift (they stay whole).
 const groupOf = (p, still) => {
   const h = Math.sin(p.x * 12.9898 + p.y * 78.233 + p.z * 37.719) * 43758.5453, r = h - Math.floor(h);
-  const g = r < 0.05 ? 2 : r < 0.1 ? 3 : r < 0.25 ? 1 : r < 0.98 ? 0 : 4;
+  const g = r < 0.04 ? 2 : r < 0.08 ? 3 : r < 0.25 ? 1 : r < 0.97 ? 0 : 4;
   return still && g !== 1 ? 0 : g;
 };
 // Dot density per area by class (round 4.5): surfaces 1.5x, furniture and props 2.5x,
