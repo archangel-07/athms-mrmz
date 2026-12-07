@@ -105,3 +105,11 @@ the heads at least 1 cm clear (5% margin on their radii).
 - The clock no longer waits for its photos: the hands start right away and the photos join when decoded.
 - A second gaming chair sits at the desk, with its own collider.
 - First-click pass (`EXTRA='&pts=40000' node scripts/check-layout.cjs`) logs max frame, longest task and time to first movement per object. Headless Chromium renders with SwiftShader at about 165 ms a frame, so it can show added stalls but cannot measure 50 ms hitches; check those on a real device.
+
+## Round 4.5: final polish
+
+### Dots
+- One world size, 0.9% of the screen height at 1.5 m (`dotW = 0.027 * tan(fov/2)`): about 12.6 px nearest at 1440p, 4.5 px at 4 m, 1.8 px at 10 m, 1.5 px floor. Key objects and characters draw at 70% of it.
+- Density per area: surfaces 1.5x, props 2.5x, key objects 5x. In the prologue the people are key (5x) and the two of them get 2.5x on top; doors and fixtures there are props. Budgets: 600k desktop, 290k tablets, 200k phones; the hallway 160k desktop, 110k phones.
+- `aC.x` = room + 10 (edge) + 100 x class (0 surface, 1 prop, 2 key). The auto quality tier sets `uThin`; a dot's cutoff is `uDensity * uThin^w` with w = 1 for surfaces, 0.5 props, 0.25 key objects, so surfaces thin first. The density slider (`uDensity`) applies evenly.
+- Half-clipped dots: the depth layer now shrinks 1.1 cm along its normals (away from the viewer on two-sided sheets), on top of the 4 cm view push and a slope-scaled polygon offset (4, 8); the dots still lift toward the eye by their radius. A disc centred on a surface stays within its radius of the plane, so it sits wholly in front even at grazing angles. `gl_FragDepth` was not needed.

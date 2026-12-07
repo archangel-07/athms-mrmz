@@ -29,13 +29,21 @@ export function makeBackingMaterial(color, u, side = THREE.FrontSide) {
 // The invisible depth layer of the dots look: every mesh writes depth only, pushed
 // a few cm back along the view ray, so near things hide far dots but a surface
 // never bites into its own dots (which are flat discs facing the eye).
+// The layer also shrinks about 1 cm along its normals (toward the viewer's far side
+// on two-sided sheets), at least a dot's radius, so a disc centered on a surface sits
+// wholly in front of it even at grazing angles, and slope-scaled polygon offset adds
+// a little more where the surface turns away. Touching props get the same margin.
 const depthMats = {};
-export const depthPush = { value: 0.06 };
+export const depthPush = { value: 0.04 };
+export const depthShrink = { value: 0.011 };
 export function depthMaterial(side = THREE.FrontSide) {
   return (depthMats[side] ||= new THREE.ShaderMaterial({
-    colorWrite: false, depthWrite: true, side, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 8,
-    uniforms: { uPush: depthPush },
-    vertexShader: 'uniform float uPush; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = length(mv.xyz); mv.xyz *= (d + uPush) / max(d, 1e-4); gl_Position = projectionMatrix * mv; }',
+    colorWrite: false, depthWrite: true, side, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8,
+    uniforms: { uPush: depthPush, uShrink: depthShrink, uTwo: { value: side === THREE.DoubleSide ? 1 : 0 } },
+    vertexShader: `uniform float uPush, uShrink, uTwo; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vec3 nv = normalize(normalMatrix * normal); if (uTwo > 0.5 && dot(nv, mv.xyz) > 0.0) nv = -nv;
+      mv.xyz -= nv * uShrink;
+      float d = length(mv.xyz); mv.xyz *= (d + uPush) / max(d, 1e-4); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: 'void main(){ gl_FragColor = vec4(0.0); }',
   }));
 }
@@ -43,7 +51,7 @@ export function depthMaterial(side = THREE.FrontSide) {
 export function makePointMaterial() {
   const u = {
     uTime: { value: 0 }, uClock: { value: 0 }, uMotion: { value: 1 },
-    uDensity: { value: 1 }, uSize: { value: 0.03 }, uProj: { value: 800 }, uMaxPx: { value: 56 },
+    uDensity: { value: 1 }, uThin: { value: 1 }, uSize: { value: 0.03 }, uProj: { value: 800 }, uMaxPx: { value: 56 },
     uSunDir: { value: new THREE.Vector3(0.35, 0.55, 0.75).normalize() }, uSunCol: { value: new THREE.Color('#FFE6C4').multiplyScalar(1.15) },
     uSky: { value: new THREE.Color('#F4EADF') }, uGround: { value: new THREE.Color('#D2B79E') }, uFill: { value: 0.9 },
     uLPos: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4()) },
@@ -73,7 +81,7 @@ export function makePointMaterial() {
       attribute vec4 aC; // room, second seed, excursion distance (m), excursion period (0..1)
       attribute vec3 color;
       uniform float uTime, uClock, uMotion, uDensity, uSize, uProj, uMaxPx, uFill, uYawVel, uPitchVel, uFogNear, uFogFar, uHaze, uPulse, uGlobalFade, uGlow, uOpacity, uHoleMode;
-      uniform float uViewH, uStrength, uClassic, uDotScale, uSizeMul, uMinPx;
+      uniform float uViewH, uStrength, uClassic, uDotScale, uSizeMul, uMinPx, uThin;
       uniform vec4 uHole, uReveal;
       uniform vec2 uKick;
       uniform vec3 uSunDir, uSunCol, uSky, uGround, uCamVel, uCamRight, uFogCol;
@@ -89,8 +97,11 @@ export function makePointMaterial() {
         float dCam = distance(wp.xyz, cameraPosition);
         // density setting (fixed ranks, faded at the edge so a change never pops);
         // outline dots are for the classic look only
-        float dk = smoothstep(uDensity, uDensity - 0.04, rnd);
-        if (dk <= 0.0 || (aC.x > 9.5 && uClassic < 0.5)) { off(); return; }
+        // the auto quality tier (uThin) thins surfaces first, props less, key objects least
+        float cls = floor(aC.x / 100.0 + 0.001), edge = mod(floor(aC.x / 10.0 + 0.001), 10.0);
+        float D = uDensity * pow(uThin, cls < 0.5 ? 1.0 : cls < 1.5 ? 0.5 : 0.25);
+        float dk = smoothstep(D, D - 0.04, rnd);
+        if (dk <= 0.0 || (edge > 0.5 && uClassic < 0.5)) { off(); return; }
         float inside = 1.0 - smoothstep(uHole.w - 0.15, uHole.w, distance(wp.xyz, uHole.xyz));
         float hole = uHoleMode > 0.0 ? 1.0 - inside : inside;
         if (hole < 0.01) { off(); return; }
@@ -161,8 +172,9 @@ export function makePointMaterial() {
         vec3 c = color * L * (1.0 + 0.25 * uPulse) + color * (aB.x + uGlow + glow) * 1.6 + vec3(0.9, 0.75, 0.5) * rip * 0.25;
         vec4 mv = viewMatrix * wp;
         // pull each dot toward the eye by its radius so it never sinks into the surface behind it
-        float ks = mix(1.0, aB.z, uClassic); // dots: one world size for all; classic: by density
-        float rad = uSize * ks * sz * 0.5;
+        // dots: one world size, key objects 70% of it (finer detail up close); classic: by density
+        float ks = mix(cls > 1.5 ? 0.7 : 1.0, aB.z, uClassic);
+        float rad = uSize * ks * sz * uDotScale * 0.5;
         float d0 = length(mv.xyz);
         mv.xyz *= max(0.02, d0 - min(rad, 0.014)) / d0; // capped, so wall dots never cover what hangs on the wall
         float dist = -mv.z;

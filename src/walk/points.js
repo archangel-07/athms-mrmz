@@ -14,10 +14,10 @@ const groupOf = (p, still) => {
   const g = r < 0.05 ? 2 : r < 0.1 ? 3 : r < 0.25 ? 1 : r < 0.98 ? 0 : 4;
   return still && g !== 1 ? 0 : g;
 };
-// Dot density per area by class (round 4): surfaces 1x, furniture and props 1.5x,
-// key objects 3x. Every dot has the same world size in the dots look; the classic
+// Dot density per area by class (round 4.5): surfaces 1.5x, furniture and props 2.5x,
+// key objects and characters 5x (of the old base). Every dot has the same world size in the dots look; the classic
 // look still sizes its soft discs to close up the surface (size = 1/sqrt(density)).
-export const CLASS = { surf: { d: 1 }, prop: { d: 1.5 }, key: { d: 3 } };
+export const CLASS = { surf: { d: 1.5, i: 0 }, prop: { d: 2.5, i: 1 }, key: { d: 5, i: 2 } };
 const densOf = (m) => m.userData.dens ?? m.userData.look.density;
 
 // ---- tiny value noise for textures ----
@@ -195,6 +195,7 @@ export function sampleMesh(mesh, perM2, material, light, keep = null) {
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
   const aA = new Float32Array(total * 4), aB = new Float32Array(total * 3), aC = new Float32Array(total * 4);
   const room0 = mesh.userData.room, still = mesh.userData.cls === 'key';
+  const clsI = CLASS[mesh.userData.cls]?.i ?? 1; // aC.x = room + 10 edge + 100 class (surfaces thin first)
   const sizeK = 1 / Math.sqrt(dens); // classic only
   const sampler = mesh.userData.sampler || new MeshSurfaceSampler(mesh).build(); delete mesh.userData.sampler;
   const base = new THREE.Color(look.color);
@@ -212,7 +213,7 @@ export function sampleMesh(mesh, perM2, material, light, keep = null) {
     const r = Math.random(), a = Math.random();
     aA.set([L.sun, L.ao, r, groupOf(wp, still)], i * 4);
     aB.set([look.emissive, zoneOf(wp.x, wp.z), (edge ? 0.55 : 1) * sizeK], i * 3);
-    aC.set([(room0 ?? ROOMS[roomOf(wp.x, wp.z)]) + (edge ? 10 : 0), Math.random(), 0.02 + 0.3 * a * a * a, Math.random()], i * 4);
+    aC.set([(room0 ?? ROOMS[roomOf(wp.x, wp.z)]) + (edge ? 10 : 0) + 100 * clsI, Math.random(), 0.02 + 0.3 * a * a * a, Math.random()], i * 4);
   };
   // blue-noise spacing: dart throwing with a hard minimum distance (a Poisson disc
   // at about 70% of the mean spacing), so dots never clump, overlap or line up

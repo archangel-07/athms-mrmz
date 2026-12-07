@@ -86,7 +86,7 @@ class Walk {
     this.r = renderer;
     this.phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
     this.touch = matchMedia('(pointer: coarse)').matches;
-    this.budget = +(params.get('pts') || (this.phone ? 132000 : this.touch ? 190000 : 330000));
+    this.budget = +(params.get('pts') || (this.phone ? 200000 : this.touch ? 290000 : 600000));
     this.maxDpr = Math.min(devicePixelRatio || 1, this.phone ? 1.5 : 2);
     this.dpr = this.maxDpr;
     this.scene = new THREE.Scene();
@@ -357,15 +357,18 @@ class Walk {
     hu.uFogCol.value.set('#1E1430'); hu.uFogNear.value = 3; hu.uFogFar.value = 15;
     const meshes = []; H0.root.traverse((o) => { if (o.isMesh) meshes.push(o); });
     const light = lightFns(null, H0.colliders, HALL.h);
-    for (const m of meshes) { const k = m.userData.look.kind; m.userData.dens = CLASS[k === 'wall' || k === 'floor' || k === 'ceil' ? 'surf' : 'key'].d; }
-    const perM2 = (this.phone ? 45000 : 90000) / weightedArea(meshes);
+    // people are characters (5x, finer dots); doors, panels and fixtures are props
+    const people = new Set(); for (const g of [H0.him, H0.her, ...H0.crowd]) g.traverse((o) => o.isMesh && people.add(o));
+    const clsH = (m) => { const k = m.userData.look.kind; return k === 'wall' || k === 'floor' || k === 'ceil' ? 'surf' : people.has(m) ? 'key' : 'prop'; };
+    const two = new Set(); for (const g of [H0.him, H0.her]) g.traverse((o) => o.isMesh && two.add(o));
+    // the two of them are the whole scene up close: 2.5x the key density on top
+    for (const m of meshes) { m.userData.cls = clsH(m); m.userData.dens = CLASS[m.userData.cls].d * (two.has(m) ? 2.5 : 1); }
+    const perM2 = (this.phone ? 110000 : 160000) / weightedArea(meshes); // phones: a little denser than the rooms
     this.hallSize = 1.05 / Math.sqrt(perM2);
     for (const m of meshes) {
       const lk = m.userData.look;
       let mat = hm;
       if (lk.own) { mat = hm.clone(); mat.uniforms = { ...hu, uGlow: { value: 0 }, uOpacity: { value: 1 } }; }
-      m.userData.cls = lk.kind === 'wall' || lk.kind === 'floor' || lk.kind === 'ceil' ? 'surf' : 'key';
-      m.userData.dens = CLASS[m.userData.cls].d;
       m.userData.room = 0;
       m.userData.pts = sampleMesh(m, perM2, mat, light);
       m.userData.ptsMat = mat;
@@ -1337,16 +1340,16 @@ class Walk {
     this.cam.aspect = w / h; this.cam.fov = w < h ? 72 : 62; this.cam.updateProjectionMatrix();
     this.post.setSize(w, h, this.dpr);
     this.u.uProj.value = (h * this.dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)));
-    // dots: one world size, 1% of the screen height at 1.5 m (14 px at 1440p nearest,
-    // about 5 px at 4 m, 2 px at 10 m)
-    this.dotW = 0.03 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2));
+    // dots: one world size, 0.9% of the screen height at 1.5 m (12.6 px at 1440p nearest,
+    // about 4.5 px at 4 m, 1.8 px at 10 m); key objects draw at 70% of it
+    this.dotW = 0.027 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2));
     const maxPt = this.maxPt ||= Math.max(16, this.r.getContext().getParameter(this.r.getContext().ALIASED_POINT_SIZE_RANGE)[1] || 64);
     this.u.uMaxPx.value = maxPt; this.u.uMinPx.value = 1.5 * this.dpr; this.u.uViewH.value = h * this.dpr;
     if (this.hcam) {
       this.hcam.aspect = w / h; this.hcam.fov = w < h ? 74 : 58; this.hcam.updateProjectionMatrix();
       this.hu.uProj.value = (h * this.dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(this.hcam.fov / 2)));
       this.hu.uMaxPx.value = maxPt; this.hu.uMinPx.value = 1.5 * this.dpr; this.hu.uViewH.value = h * this.dpr;
-      this.hDotW = 0.03 * Math.tan(THREE.MathUtils.degToRad(this.hcam.fov / 2));
+      this.hDotW = 0.027 * Math.tan(THREE.MathUtils.degToRad(this.hcam.fov / 2));
     }
   }
 
@@ -1400,9 +1403,10 @@ class Walk {
       if (this.dbgText && this.frame % 900 === 0 && params.has('debug')) console.log(`heavy hits ${m.rate().toFixed(2)}/s (last 10 s), ${m.onsets} in all · ${document.querySelector('.np__title, .pill__title')?.textContent || ''}`);
     }
     this.t += ds * (1 + 0.5 * energy * motion);
-    this.densS = ease(this.densS ?? this.density * (this.userDensity ?? 1), this.density * (this.userDensity ?? 1), 1.5);
+    this.densS = ease(this.densS ?? (this.userDensity ?? 1), this.userDensity ?? 1, 1.5);
+    this.thinS = ease(this.thinS ?? this.density, this.density, 1.5); // the auto tier: surfaces thin first
     this.dotScaleS = ease(this.dotScaleS ?? (this.dotScale ?? 1), this.dotScale ?? 1, 6);
-    for (const x of [u, hu]) { x.uTime.value = this.t; x.uClock.value = this.clock; x.uMotion.value = motion; x.uDensity.value = this.densS; x.uDotScale.value = this.dotScaleS; }
+    for (const x of [u, hu]) { x.uTime.value = this.t; x.uClock.value = this.clock; x.uMotion.value = motion; x.uDensity.value = this.densS; x.uThin.value = this.thinS; x.uDotScale.value = this.dotScaleS; }
     const mode = this.mode;
     const hall = mode === 'prologue' || mode === 'dawn' || mode === 'dawnfade';
     const apt = this.baseSize && (mode !== 'prologue' && mode !== 'loading' && mode !== 'dawnfade');
