@@ -326,8 +326,9 @@ button { font: inherit; color: inherit; }
 .letter__page .lace { opacity: .95; }
 
 /* ---------- walk ---------- */
-.joy { position: fixed; left: 0; top: 0; width: 120px; height: 120px; border-radius: 50%; border: 2px solid rgba(251, 243, 238, .85); background: rgba(85, 40, 111, .18); box-shadow: 0 0 0 1px rgba(85, 40, 111, .25); pointer-events: none; z-index: 12; display: grid; place-items: center; }
-.joy__knob { width: 52px; height: 52px; border-radius: 50%; background: rgba(251, 243, 238, .92); box-shadow: 0 2px 10px rgba(33, 11, 44, .3); }
+.joy { position: fixed; left: 0; top: 0; width: 120px; height: 120px; border-radius: 50%; border: 2px solid rgba(251, 243, 238, .85); background: rgba(85, 40, 111, .18); box-shadow: 0 0 0 1px rgba(85, 40, 111, .25); z-index: 31; display: grid; place-items: center; touch-action: none; -webkit-user-select: none; user-select: none; }
+.joy::before { content: ''; position: absolute; inset: -32px; border-radius: 50%; } /* the hit area: 1.5x the base */
+.joy__knob { pointer-events: none;  width: 52px; height: 52px; border-radius: 50%; background: rgba(251, 243, 238, .92); box-shadow: 0 2px 10px rgba(33, 11, 44, .3); }
 .walk-hint { position: fixed; left: 50%; bottom: calc(26px + var(--safe-b)); transform: translateX(-50%); margin: 0; padding: 8px 16px 10px; border-radius: 14px; background: rgba(251, 243, 238, .9); font-family: var(--hand); font-size: 1.25rem; color: var(--plum); pointer-events: none; transition: opacity .8s var(--ease-soft); white-space: nowrap; }
 .walk-hint.is-gone { opacity: 0; }
 .joy--rest { left: max(22px, env(safe-area-inset-left)); top: auto; bottom: calc(22px + var(--safe-b)); opacity: .6; }

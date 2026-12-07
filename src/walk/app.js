@@ -35,7 +35,7 @@ const params = new URLSearchParams(location.search);
 const WINDOWS = [[1.75, 0], [8.0, 0], [4.9, 8]]; // window centres (x, z)
 const START = { x: 1.65, z: 7.3, yaw: -0.35 }; // just inside the front door, looking into the living room
 const V = new THREE.Vector3();
-const REACH = 3; // m: nothing opens from farther than this
+const REACH = 2; // m: nothing opens from farther than this (round 5)
 const ownOf = (objs) => { const S = new Set(); objs.forEach((o) => o.traverse((m) => m.isMesh && S.add(m))); return S; };
 const V2 = new THREE.Vector3();
 const D_ = 8; // apartment depth (z)
@@ -298,7 +298,7 @@ class Walk {
     const light = lightFns(shadowAt, colliders, H);
     const keep0 = makeKeep(colliders), solid = makeSolids(this.root);
     const keep = (p, n, m) => keep0(p, n, m) && (m.userData.look.own || !solid(p, m));
-    for (const m of meshes) { m.userData.cls = classOf(m); m.userData.dens = CLASS[m.userData.cls].d; }
+    for (const m of meshes) { m.userData.cls = classOf(m); m.userData.dens = CLASS[m.userData.cls].d * (m.userData.look.boost || 1); } // boost: a few parts that must read up close (the clock's dial)
     const perM2 = this.budget / weightedArea(meshes, keep);
     this.keep = keep; this.lightFn = light; this.perM2 = perM2;
     this.baseSize = 1.05 / Math.sqrt(perM2);
@@ -825,7 +825,7 @@ class Walk {
       const objs = [this.objs[s.obj], ...(s.also || []).map((k) => this.objs[k])];
       T.push({ kind: 'spot', id, sph: sphere(objs), reach: REACH, cone: 0.8, own: ownOf(objs) });
     }
-    for (const [id, l] of Object.entries(this.lemonObjs)) T.push({ kind: 'lemon', id, obj: l, sph: sphere([l]), reach: 2.4, cone: 0.93, own: ownOf([l]) });
+    for (const [id, l] of Object.entries(this.lemonObjs)) T.push({ kind: 'lemon', id, obj: l, sph: sphere([l]), reach: REACH, cone: 0.93, own: ownOf([l]) });
     return (this._targets = T);
   }
 
@@ -926,7 +926,7 @@ class Walk {
       const d = hit.distanceTo(rc.ray.origin);
       if (d < bd) { bd = d; best = { t, p: hit.clone() }; }
     }
-    // only within reach (about 3 m) and in plain sight
+    // only within reach (2 m) and in plain sight
     if (best && (this.reachOf(best.t) > best.t.reach || !this.seen(best.t))) best = null;
     if (best) {
       this.rip(best.p, 0.9);
@@ -1206,6 +1206,9 @@ class Walk {
       light: (id, k, dur) => this.light(id, k, dur),
       puff: (o) => this.puff(o),
       setTick: (fn) => { this.chTick = fn; },
+      // a short camera move inside a story (the clock turns the view square to its dial);
+      // skipped under reduce motion, where the story view simply stays
+      glide: (view, dur = 1) => (reduced() ? Promise.resolve() : this.glide(this.viewPose({ view }, false), dur)),
     };
   }
 

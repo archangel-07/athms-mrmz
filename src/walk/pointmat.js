@@ -152,6 +152,8 @@ export function makePointMaterial() {
           drift = -(uCamRight * uYawVel * 0.045 + vec3(0.0, 1.0, 0.0) * uPitchVel * 0.035) * dist * (0.35 + rnd);
           drift += vec3(sin(uTime * 0.4 + rnd * 40.0), sin(uTime * 0.37 + rnd * 31.0), 0.0) * 0.004;
         }
+        // the close-up layer of an open story stays still: no music drift on what she is reading about
+        if (uHoleMode < 0.0) drift = vec3(0.0);
         // tap ripples: a ring traveling out through nearby points
         float rip = 0.0;
         for (int i = 0; i < 4; i++) {

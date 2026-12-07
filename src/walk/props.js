@@ -95,6 +95,8 @@ export function bookshelf() {
   put(g, rb(0.16, 0.2, 0.015, 0.004), { color: C.oak, tex: 'wood', density: 10 }, -0.2, 0.7 + t / 2 + 0.1, -0.06, -0.12);
   put(g, rb(0.12, 0.15, 0.004, 0.002), { color: '#F1D8DE', density: 14, edges: false }, -0.2, 0.7 + t / 2 + 0.1, -0.051, -0.12);
   put(g, cyl(0.035, 0.035, 0.07, 16), { color: C.cream, density: 12 }, 0.22, 1.0 + t / 2 + 0.035, 0.0);
+  // a lemon tucked in the gap between the frame and the books on the third shelf (round 5)
+  g.userData = { lemonSpot: new THREE.Vector3(-0.055, 0.7 + t / 2, 0.01) };
   return g;
 }
 
@@ -330,17 +332,21 @@ export function couch() {
 
 // Plain wall clock, 30 cm, white face, thin black rim.
 export function clock() {
+  // round 5: a dial that reads up close, in dots: a dense cream face (boost: extra dots per
+  // area on top of the key-object density), twelve burgundy ticks, gold hands with a soft
+  // glow, and a rim outlined in brighter gold dots
   const g = grp();
-  put(g, cyl(0.15, 0.15, 0.045, 48), { color: '#FBFAF7', density: 45 }, 0, 0, 0.006, Math.PI / 2);
-  put(g, torus(0.152, 0.011, 10, 64), { color: C.black, density: 30 }, 0, 0, 0.03);
+  put(g, cyl(0.15, 0.15, 0.045, 48), { color: '#FBF3E4', density: 45, boost: 3 }, 0, 0, 0.006, Math.PI / 2);
+  put(g, torus(0.152, 0.011, 10, 64), { color: '#E8C77A', emissive: 0.35, density: 30, boost: 3 }, 0, 0, 0.03);
   for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2, L = i % 3 === 0 ? 0.022 : 0.012;
-    put(g, rb(0.006, L, 0.002, 0.001), { color: C.black, density: 80, edges: false }, Math.sin(a) * 0.125, Math.cos(a) * 0.125, 0.037, 0, 0, -a);
+    const a = (i / 12) * Math.PI * 2, big = i % 3 === 0, L = big ? 0.03 : 0.018, W = big ? 0.011 : 0.007;
+    put(g, rb(W, L, 0.003, 0.001), { color: '#A4031F', density: 80, boost: 5, edges: false }, Math.sin(a) * 0.122, Math.cos(a) * 0.122, 0.037, 0, 0, -a);
   }
-  const hand = (len, w) => { const p = grp(g, 0, 0, 0.041); put(p, rb(w, len, 0.003, 0.001), { color: C.black, density: 90, edges: false }, 0, len / 2 - 0.012, 0); return p; };
-  const hour = hand(0.075, 0.011), minute = hand(0.11, 0.0075);
-  const second = hand(0.118, 0.0025); second.children[0].userData.look.color = C.burgundy; second.position.z = 0.044;
-  put(g, cyl(0.007, 0.007, 0.008, 12), { color: C.burgundy, density: 60 }, 0, 0, 0.046, Math.PI / 2);
+  const gold = { color: '#D9A93F', emissive: 0.9, density: 90, boost: 5, edges: false };
+  const hand = (len, w, look) => { const p = grp(g, 0, 0, 0.041); put(p, rb(w, len, 0.004, 0.001), look, 0, len / 2 - 0.014, 0); return p; };
+  const hour = hand(0.08, 0.017, gold), minute = hand(0.115, 0.011, gold);
+  const second = hand(0.118, 0.0035, { color: '#A4031F', emissive: 0.4, density: 90, boost: 5, edges: false }); second.position.z = 0.044;
+  put(g, cyl(0.009, 0.009, 0.008, 12), { color: '#D9A93F', emissive: 0.9, density: 60, boost: 5 }, 0, 0, 0.047, Math.PI / 2);
   hour.rotation.z = -Math.PI * 2 * (7.25 / 12); minute.rotation.z = -Math.PI * 2 * 0.25; second.rotation.z = -1.1;
   g.userData = { hour, minute, second };
   return g;

@@ -122,7 +122,7 @@ export function buildApartment(root, colliders) {
   add('fangs', P.fangs(), 0.56, 0.645, 0.36, -0.5); // on the books
   const vanity = add('vanity', P.vanity(), 3.35, 0, 0.31); fp(2.88, 0.07, 3.82, 0.8); // centred between the bed and the bathroom wall
   objs.mirror = vanity.userData.mirror;
-  add('bookshelf', P.bookshelf(), 0.21, 0, 3.15, HALF); fp(0.06, 2.73, 0.38, 3.57); // the corner where the board used to hang
+  const books = add('bookshelf', P.bookshelf(), 0.21, 0, 3.15, HALF); fp(0.06, 2.73, 0.38, 3.57); // the corner where the board used to hang
   add('cork', P.corkBoard(), 1.75, 1.45, 3.725, Math.PI); // facing the foot of the bed, under the window's centre line
 
   // ---- bathroom
@@ -161,7 +161,7 @@ export function buildApartment(root, colliders) {
   // ---- the three lemons (world positions; hidden in plain sight). The tub's
   // only appears once the tub chapter is done and the curtain has opened.
   const lemons = {
-    desk: at(desk, desk.userData.lemonSpot),
+    desk: at(books, books.userData.lemonSpot), // (the id stays 'desk' so saved progress still counts; it now sits in the bedroom bookshelf)
     fridge: at(objs.fridge, objs.fridge.userData.lemonSpot),
     tub: at(objs.tub, objs.tub.userData.lemonSpot),
   };
@@ -171,7 +171,7 @@ export function buildApartment(root, colliders) {
     l.userData.lemon = id;
     lemonObjs[id] = l;
   });
-  void counter; void vanity;
+  void counter; void vanity; void desk;
 
   // ---- tappable spots: what each is, and where the camera goes for it
   // view: camera position and the point it looks at, in metres.

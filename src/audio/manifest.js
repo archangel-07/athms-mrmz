@@ -25,6 +25,6 @@ export const ambient = {
 export const sfxVolume = {
   default: 0.6, tap: 0.4, click: 0.5, plastic: 0.5, fangdrop: 0.45, drawer: 0.5, oven: 0.55, sizzle: 0.45, ding: 0.5, yes: 0.45,
   tile: 0.45, thump: 0.55, fanfare: 0.45, drip: 0.5, curtain: 0.5, tick: 0.55, pad: 0.55, hum: 0.5, chime: 0.45, pour: 0.5,
-  ice: 0.5, pop: 0.5, keys: 0.45, shutter: 0.4, pluck: 0.55, sparkle: 0.45, burst: 0.5, complete: 0.5, page: 0.55, handle: 0.5,
+  ice: 0.5, pop: 0.5, keys: 0.9 /* +6 dB in round 5; the take peaks at -3 dBFS, so 0.9 stays clear of clipping */, shutter: 0.4, pluck: 0.55, sparkle: 0.45, burst: 0.5, complete: 0.5, page: 0.55, handle: 0.5,
   unlock: 0.55, locked: 0.45, whoosh: 0.5, step_wood: 0.24, step_tile: 0.2,
 };

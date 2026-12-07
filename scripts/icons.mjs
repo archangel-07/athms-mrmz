@@ -1,4 +1,4 @@
-// Social preview (abstract dots, no photos) + touch icon.  node scripts/icons.mjs
+// Social preview (abstract dots, no photos), the 32 px favicon and the touch icon (the lily in public/favicon.svg).  node scripts/icons.mjs
 import sharp from 'sharp';
 import { readFile } from 'node:fs/promises';
 
@@ -15,5 +15,6 @@ for (let y = 15; y < H; y += 22) for (let x = 15; x < W; x += 22) {
 }
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="100%" height="100%" fill="#FBF3EE"/>${dots}</svg>`;
 await sharp(Buffer.from(svg)).png({ compressionLevel: 9, palette: true }).toFile('public/og.png');
-await sharp(await readFile('public/favicon.svg')).resize(180, 180).flatten({ background: '#FBF3EE' }).png().toFile('public/apple-touch-icon.png');
+await sharp(await readFile('public/favicon.svg'), { density: 600 }).resize(32, 32).png().toFile('public/favicon-32.png');
+await sharp(await readFile('public/favicon.svg'), { density: 600 }).resize(180, 180).flatten({ background: '#FBF3EE' }).png().toFile('public/apple-touch-icon.png');
 console.log('ok');

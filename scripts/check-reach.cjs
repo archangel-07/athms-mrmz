@@ -1,5 +1,5 @@
 // Click rules: every object (and every lemon) can be picked from where she would stand
-// to look at it, and none can be picked from 4 m away or through a wall.
+// to look at it, and none can be picked from beyond 2.3 m or through a wall.
 //   OFY_PASS_FILE=... node scripts/check-reach.cjs http://localhost:4173/athms-mrmz/
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -25,9 +25,9 @@ const URL = process.argv[2] || 'http://localhost:4173/athms-mrmz/';
     const walkable = (x, z) => { const q = w.pos.clone().set(x, z); w.collide(q); return q.distanceTo(w.pos.clone().set(x, z)) < 1e-3; };
     for (const t of a.targets()) {
       const c = t.sph.center;
-      // somewhere she can stand, 0.8 to 2.4 m out, from which it picks (16 directions)
+      // somewhere she can stand, 0.6 to 1.8 m out, from which it picks (16 directions)
       let near = null, at = null, rf = null;
-      for (const rad of [0.8, 1.2, 1.6, 2.0, 2.4]) {
+      for (const rad of [0.6, 0.9, 1.2, 1.5, 1.8]) {
         for (let k = 0; k < 16 && !near; k++) {
           const ang = (k / 16) * Math.PI * 2, x = c.x + Math.cos(ang) * (rad + t.sph.radius * 0.5), z = c.z + Math.sin(ang) * (rad + t.sph.radius * 0.5);
           if (!walkable(x, z)) continue;
@@ -36,15 +36,15 @@ const URL = process.argv[2] || 'http://localhost:4173/athms-mrmz/';
         }
         if (near) break;
       }
-      // and from every walkable spot more than 3.3 m from its nearest side, never
+      // and from every walkable spot more than 2.3 m from its nearest side, never
       let farBad = 0, farN = 0;
-      for (let k = 0; k < 16; k++) for (const rad of [3.6, 4.5, 6]) {
+      for (let k = 0; k < 16; k++) for (const rad of [2.6, 3.2, 4.5]) {
         const ang = (k / 16) * Math.PI * 2, x = c.x + Math.cos(ang) * (rad + t.sph.radius * 0.6), z = c.z + Math.sin(ang) * (rad + t.sph.radius * 0.6);
         if (!walkable(x, z)) continue;
         const got = await look(x, z, c.x, c.y, c.z); farN++;
-        if (got && got.id === t.id && a.reachOf(t) > 3.3) farBad++;
+        if (got && got.id === t.id && a.reachOf(t) > 2.3) farBad++;
       }
-      out.push(`${(t.kind + ' ' + t.id).padEnd(14)} near ${near ? 'ok from (' + at.map((v) => v.toFixed(2)) + ')' : 'FAIL: nowhere'}   beyond 3.3 m: ${farBad ? 'FAIL ' + farBad : 'ok'} (${farN} spots)`);
+      out.push(`${(t.kind + ' ' + t.id).padEnd(14)} near ${near ? 'ok from (' + at.map((v) => v.toFixed(2)) + ')' : 'FAIL: nowhere'}   beyond 2.3 m: ${farBad ? 'FAIL ' + farBad : 'ok'} (${farN} spots)`);
     }
     // through a wall: stand in the bathroom, look at the bedroom's cork board through the wall
     const cork = a.targets().find((t) => t.id === 'd');

@@ -57,6 +57,18 @@ export class Walker {
       if (!this.locked || !this.enabled) return;
       this.turn(-e.movementX * 0.0022 * this.sens, -e.movementY * 0.0022 * this.sens);
     });
+    // the visible base (and a ring around it, 1.5x its size) grabs the thumb straight away,
+    // without moving: the stick is where she sees it. Anywhere else on the lower left the
+    // base floats to the thumb as before.
+    this.joyEl.addEventListener('pointerdown', (e) => {
+      if (!this.enabled || this.joy || document.body.classList.contains('is-modal')) return;
+      e.preventDefault(); e.stopPropagation();
+      const b = this.joyEl.getBoundingClientRect(), cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+      this.joy = { id: e.pointerId, x: cx, y: cy, dx: 0, dy: 0 };
+      this.joyEl.classList.remove('joy--rest'); this.joyEl.style.transform = `translate(${cx - 60}px, ${cy - 60}px)`;
+      this.joyEl.setPointerCapture?.(e.pointerId);
+      this.moveJoy(e);
+    });
     d.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;
       const touch = e.pointerType !== 'mouse';
@@ -69,12 +81,10 @@ export class Walker {
       }
       d.setPointerCapture?.(e.pointerId);
     });
-    d.addEventListener('pointermove', (e) => {
-      if (this.joy && e.pointerId === this.joy.id) {
-        let dx = e.clientX - this.joy.x, dy = e.clientY - this.joy.y; const L = Math.hypot(dx, dy);
-        if (L > 60) { dx *= 60 / L; dy *= 60 / L; }
-        this.joy.dx = dx / 60; this.joy.dy = dy / 60; this.setKnob(dx, dy);
-      } else if (this.look && e.pointerId === this.look.id) {
+    // moves and lifts are heard on the window, so a captured base and the canvas both report
+    addEventListener('pointermove', (e) => {
+      if (this.joy && e.pointerId === this.joy.id) this.moveJoy(e);
+      else if (this.look && e.pointerId === this.look.id) {
         const dx = e.clientX - this.look.x, dy = e.clientY - this.look.y;
         this.look.x = e.clientX; this.look.y = e.clientY;
         if (Math.hypot(e.clientX - this.look.sx, e.clientY - this.look.sy) > 8) this.look.moved = true;
@@ -97,8 +107,14 @@ export class Walker {
         }
       }
     };
-    d.addEventListener('pointerup', up);
-    d.addEventListener('pointercancel', up);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  }
+
+  moveJoy(e) {
+    let dx = e.clientX - this.joy.x, dy = e.clientY - this.joy.y; const L = Math.hypot(dx, dy);
+    if (L > 60) { dx *= 60 / L; dy *= 60 / L; }
+    this.joy.dx = dx / 60; this.joy.dy = dy / 60; this.setKnob(dx, dy);
   }
 
   lock() {

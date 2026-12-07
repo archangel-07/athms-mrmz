@@ -417,6 +417,9 @@ const SCRIPTS = {
     timing('anim');
     s.text();
     road.out(D(3.2));
+    // the view turns square to the dial while the hands sweep, then eases back out
+    const home = ctx.app.spots.c6.view;
+    ctx.glide({ pos: [0.8, 1.77, 5.46], look: [0.08, 1.77, 5.45] }, 1.1);
     // the hands start right away; one photo joins at the end of each turn, in order
     for (let i = 0; i < 3; i++) {
       audio.play('tick', { volume: 0.55 });
@@ -428,6 +431,7 @@ const SCRIPTS = {
       await wait(D(i === 2 ? 0.6 : 1.4));
     }
     audio.play('pad', { delay: 0.2 });
+    ctx.glide(home, 1.3);
     road.back(D(3));
     await wait(D(2.6));
     s.showClose();
@@ -569,7 +573,7 @@ const LITTLE = {
       k++;
     }, reduced() ? 2000 : 450);
     n.text();
-    await wait(D(0.8)); audio.play('keys', { delay: 0.3, volume: 0.5 });
+    await wait(D(0.8)); audio.play('keys', { delay: 0.3, volume: 0.9 });
     await n.done;
     clearInterval(wave);
     kU.forEach((u) => gsap.to(u, { value: 0.2, duration: 0.6 }));
