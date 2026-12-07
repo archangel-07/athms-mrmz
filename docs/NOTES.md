@@ -159,3 +159,20 @@ the heads at least 1 cm clear (5% margin on their radii).
 - Exempt: the prologue's people, the tub's silhouettes, and an open story's close-up layer. Key objects take no camera drift.
 - No jumps: the curve starts and ends at rest; a seek, a song change or a hidden tab is carried by an offset that a critically damped spring takes back to zero; a meter change waits until every group is home; pausing fades everything home. `node scripts/check-beat.mjs` checks all of it frame by frame at 60 fps (4/4 and 3/4 grids and every song's map).
 - `?debug`: logs map or live, tempo, groups, rise, fall and bars per song. `?debug=range`: rulers at the three caps in front of her, sliders for the caps, a button that holds every group at the top, and the measured counter, couch seat and mug in the console.
+
+### Lace and frames
+- One lace renderer for every screen (`src/lib/lacecanvas.js`): a single shared offscreen WebGL canvas draws the dots of whichever lace is revealing, and each lace keeps its own 2D canvas. Dot buffers are cached on the GPU by layout, size and seed (strips and frames use one of four fixed seeds), so reopening a panel uploads nothing.
+- The reveal is one uniform: each dot has its own time along the stroke and eases in over 250 ms, the whole lace in about 1.1 s (loader 1.2 s). No per-dot JavaScript.
+- Once revealed, the lace is kept as a picture, and the shimmer (about one dot in forty, 30 fps) draws over it. It pauses when the tab or the lace is hidden; with reduce motion nothing redraws. Dot caps by viewport (5,000 to 26,000).
+- Frames: the lace is a band 22 px thick, inset 2 px, entirely inside the card's own box (dots that would cross the edge are left out) and the card clips with `overflow: clip`. Padding is 36 px x `--ui-scale` (38 on desktop), at least 1.5x the band. The side panel's strip shows at most 52 px; its padding is 80 px x `--ui-scale`.
+- Photos: `object-fit: contain`, width and height from the manifest, nothing cropped or stretched. A card shown wider than its pixels at the screen's pixel ratio swaps to the full size once it has loaded.
+
+### The letter
+- Full screen. Big lace (a new layout each time), the page on the left half, and on the right half a collage of every chapter photo and video (`src/ui/collage.js`): a grid of mixed tiles (wide, tall, big, strips three rows tall), 8 px gaps, rounded corners, a faint plum veil, shuffled by a fresh seed each time. It drifts up at 24 px/s and loops without a seam (the grid is laid out twice; the scroll wraps after one copy). Phone upright: the collage fills the screen at 35%, the page is paper. Phone sideways: the split, with smaller tiles.
+- Nothing decrypts before the first line of the letter shows. Then tiles within 60% of a screen of the view load through a queue (three at a time), each with its own object URL, revoked when the tile drifts that far out again. Only on-screen videos play (muted, inline, looping), at most six at once on a touch screen. `window.__collage` counts live URLs.
+
+### Ripples, entry cloud, dawn, sparkle
+- Drag wake: while she drags (not in pointer lock), the point under the finger on the walls and floor is added to a 24-point path in the world (`uPath`, each point with its time). The shader takes, per dot, the nearest point on each segment (time interpolated), runs a traveling crest out from it and keeps the strongest, so it is one smooth wave along the whole path that keeps spreading and fading after release. A sphere around the live path (`uPathBox`) skips everything else.
+- Entry cloud: a room's dots start on a small lumpy ball in the middle of the room (`uRoomC`) and fly home, glowing a little until they settle. Stateless; reduce motion skips it.
+- Dawn: the hallway's dots drift up with a slow curl, shrink and fade, each on its own delay (`uLeave`), while the living room gathers from its ball. Both scenes are drawn into the same frame (the room, then the hallway's last dots over it), about 2 s, no wipe. Reduce motion keeps the plain fade.
+- 3D sparkle: the four-point star glints are now small round twinkles; the spiral column, the core and the three variants are unchanged.

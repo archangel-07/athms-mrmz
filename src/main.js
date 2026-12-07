@@ -24,7 +24,7 @@ const p3 = prologue[3];
 loader.querySelector('.loader__line').textContent = p3.slice(p3.indexOf('It took'));
 loader.querySelector('.loader__credits').textContent = credits;
 const pair = lacePair(); // the loader and the login share one pattern, new each load
-const loaderLace = makeLace(loader, { theme: 'dark', layout: 'page', draw: true, dur: 3200, ...pair });
+const loaderLace = makeLace(loader, { theme: 'dark', layout: 'page', draw: true, dur: 1200, ...pair });
 let shown = 0;
 const progress = (k) => { shown = Math.max(shown, k); bar.style.transform = `scaleX(${shown.toFixed(3)})`; };
 const t0 = performance.now();

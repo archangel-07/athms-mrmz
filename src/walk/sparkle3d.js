@@ -1,8 +1,9 @@
 // Gold sparkle in the room (round 4.5): a world-space point system that starts at the
 // object and spirals up and out around it, depth-tested so furniture and walls hide the
 // dots behind them, additive and bright enough to bloom. About a third of the screen high
-// and wide at the viewing distance, hundreds of gold dots, a slow bright core, a few long
-// four-point glints, fading over about five seconds. No rings, no full-screen flash.
+// and wide at the viewing distance, hundreds of gold dots, a slow bright core, a few small
+// round glints (round 5: no star shapes), fading over about five seconds. No rings, no
+// full-screen flash.
 // Three variants tied to the three sounds (random, never the same twice in a row), each
 // with its own rotation and spiral direction:
 //   sweep:   one wide spiral that climbs and opens out
@@ -43,12 +44,12 @@ export function makeSparkle3D(shared, { phone = false, pool = 3 } = {}) {
       vec3 p = vec3(0.0); float al = 1.0, sz = uDot * (aK - floor(aK) > 0.25 ? 2.0 : 1.0) * (0.8 + 0.5 * q);
       if (vK > 1.5) { // the slow bright core, just above the object
         p = vec3(0.0, uH * 0.08, 0.0); sz = uW * (0.34 + 0.05 * sin(t * 1.6)); al = 0.9;
-      } else if (vK > 0.5) { // four-point glints around the brightest moment
+      } else if (vK > 0.5) { // small round glints around the brightest moment
         float k = aK - 10.0, d = k * 0.35 + q * 0.3, u = (t - uPeak - d) / 1.4;
         al = u > 0.0 && u < 1.0 ? sin(u * 3.14159) : 0.0;
         float a = uRot + k * 1.9 + j;
         p = vec3(cos(a) * uW * 0.42 * (0.5 + s), uH * (0.15 + 0.65 * aS.y), sin(a) * uW * 0.42 * (0.5 + s));
-        sz = uW * (0.35 + 0.35 * q) * al; vR = q * 6.2832 + u * 0.4;
+        sz = uDot * (2.6 + 1.8 * q); vR = 0.0;
       } else if (uV < 0.5) { // sweep: one wide spiral climbing and opening out
         float u = min(1.0, ease(t / 2.4) * 1.08 - s * 0.08), along = s * max(0.0, u);
         float ang = uRot + uDir * (s * 7.5 + t * 1.1) + j;
@@ -80,12 +81,9 @@ export function makeSparkle3D(shared, { phone = false, pool = 3 } = {}) {
       vec3 col;
       if (vK > 1.5) { // core: a warm soft glow
         a = exp(-r * r * 5.0) * 0.55 + exp(-r * r * 40.0) * 0.6; col = mix(vec3(1.0, 0.62, 0.2), vec3(1.0, 0.95, 0.8), exp(-r * r * 30.0));
-      } else if (vK > 0.5) { // glint: a long four-point star (and a shorter diagonal pair)
-        float cs = cos(vR), sn = sin(vR); vec2 g = vec2(cs * c.x - sn * c.y, sn * c.x + cs * c.y);
-        vec2 h = vec2(g.x + g.y, g.x - g.y) * 0.7071;
-        a = exp(-abs(g.y) * 60.0) * (1.0 - abs(g.x)) + exp(-abs(g.x) * 60.0) * (1.0 - abs(g.y));
-        a += 0.5 * (exp(-abs(h.y) * 60.0) * max(0.0, 1.0 - abs(h.x) * 1.8) + exp(-abs(h.x) * 60.0) * max(0.0, 1.0 - abs(h.y) * 1.8));
-        a += exp(-r * r * 60.0); col = vec3(1.0, 0.94, 0.8);
+      } else if (vK > 0.5) { // glint: a small round twinkle, a bright point in a soft halo
+        if (r > 1.0) discard;
+        a = exp(-r * r * 7.0) * 0.6 + exp(-r * r * 45.0); col = vec3(1.0, 0.94, 0.8);
       } else { // dot: a gold dot with a brighter center
         if (r > 1.0) discard;
         a = 1.0 - smoothstep(0.55, 1.0, r); col = mix(vec3(0.95, 0.62, 0.22), vec3(1.0, 0.97, 0.86), exp(-r * r * 6.0));

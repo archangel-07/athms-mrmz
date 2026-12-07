@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 
 export const MAX_LIGHTS = 6;
+export const PATH_N = 24; // points kept of a drag's path
 // music groups, picked per dot at bake time from a hash of its position
 export const GROUP = { regular: 0, light: 1, heavyV: 2, heavyH: 3, camera: 4 };
 
@@ -66,6 +67,14 @@ export function makePointMaterial() {
     uViewH: { value: 900 }, // drawing buffer height (px): heavy dots travel in screen terms
     uStrength: { value: 1 }, // master music reactivity (debug panel only)
     uRip: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -99, 0, -99)) },
+    // a drag's path in the world (oldest first; w: the time each point was laid, -99 unused),
+    // and a sphere around it (w 0: no drag ripple anywhere, nothing to test)
+    uPath: { value: Array.from({ length: PATH_N }, () => new THREE.Vector4(0, -99, 0, -99)) },
+    uPathBox: { value: new THREE.Vector4(0, 0, 0, 0) },
+    // each room's gathering point (the entry cloud's center): bedroom, bath, kitchen, living
+    uRoomC: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 1.2, 0, 0)) },
+    // the prologue letting go: 0 there .. 1 gone (each dot drifts up and dissolves on its own time)
+    uLeave: { value: 0 },
     uFogCol: { value: new THREE.Color('#E9DDF5') }, uFogNear: { value: 4 }, uFogFar: { value: 13 }, uHaze: { value: 0.65 },
     uPulse: { value: 0 }, uGlobalFade: { value: 1 }, uGlow: { value: 0 }, uOpacity: { value: 1 },
     // close-ups: a finer layer of points inside a sphere replaces the coarse one (mode 1 coarse, -1 fine)
@@ -90,7 +99,32 @@ export function makePointMaterial() {
       uniform vec3 uSunDir, uSunCol, uSky, uGround, uCamVel, uCamRight, uFogCol;
       uniform vec4 uLPos[${MAX_LIGHTS}], uLCol[${MAX_LIGHTS}];
       uniform int uNL;
-      uniform vec4 uMusic, uRip[4];
+      uniform vec4 uMusic, uRip[4], uPath[${PATH_N}], uPathBox, uRoomC[4];
+      uniform float uLeave;
+      // A drag's wake: a wave that leaves the whole path at once, each part from the moment the
+      // finger passed it, and spreads out to the sides. Against the nearest point of each
+      // segment (its time interpolated too) and the strongest segment wins, so the wave is
+      // one smooth surface along the path, never a row of stamps.
+      float pathWave(vec3 p) {
+        if (uPathBox.w <= 0.0 || distance(p, uPathBox.xyz) > uPathBox.w) return 0.0;
+        float best = 0.0;
+        for (int i = 0; i < ${PATH_N - 1}; i++) {
+          vec4 A = uPath[i], B = uPath[i + 1];
+          if (A.w < -50.0 || B.w - A.w > 0.35 || B.w < A.w) continue; // unused, or a break between two drags
+          vec3 ab = B.xyz - A.xyz; float l2 = dot(ab, ab);
+          if (l2 > 1.0) continue;
+          float t = l2 > 1e-6 ? clamp(dot(p - A.xyz, ab) / l2, 0.0, 1.0) : 0.0;
+          float d = distance(p, A.xyz + ab * t);
+          float age = uClock - mix(A.w, B.w, t) - 0.05; // trails the finger a little
+          if (age <= 0.0 || age > 2.8) continue;
+          float front = age * 1.15, wd = 0.15 + age * 0.09;
+          float w = exp(-pow((d - front) / wd, 2.0)) * exp(-age * 1.25);
+          w += 0.35 * exp(-pow((d - front * 0.5) / (wd * 0.8), 2.0)) * exp(-age * 1.7); // a second, smaller crest behind
+          w *= smoothstep(0.0, 0.12, age); // rises from nothing
+          best = max(best, w);
+        }
+        return best;
+      }
       varying vec3 vCol; varying float vA; varying float vPx;
       vec3 h3(float s) { return fract(sin(vec3(s * 127.1, s * 269.5 + 3.1, s * 419.2 + 7.7)) * 43758.5453); }
       void off() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vA = 0.0; }
@@ -158,17 +192,37 @@ export function makePointMaterial() {
           vec4 R = uRip[i]; float age = uClock - R.w;
           if (age > 0.0 && age < 2.4) { float d = distance(wp.xyz, R.xyz); rip += exp(-pow((d - age * 1.8) / 0.18, 2.0)) * exp(-age * 1.4); }
         }
-        drift += n * rip * 0.05;
-        sz *= 1.0 + rip * 0.9 + uPulse * (0.25 + 0.25 * sin(uClock * 3.0 + rnd * 6.0));
+        float wake = pathWave(wp.xyz); // a drag's wake: taller, and warmer than a tap
+        drift += n * (rip * 0.05 + wake * 0.09);
+        sz *= 1.0 + rip * 0.9 + wake * 1.3 + uPulse * (0.25 + 0.25 * sin(uClock * 3.0 + rnd * 6.0));
         float small = clamp(aB.z * 1.3, 0.25, 1.0); // small, fine things drift less
         wp.xyz += drift * uMotion * (grp > 1.5 && grp < 3.5 ? 1.0 : small);
         // the room gathers from a loose cloud the first time she enters it
         int room = int(mod(aC.x, 10.0) + 0.5);
         float rv = room == 0 ? uReveal.x : room == 1 ? uReveal.y : room == 2 ? uReveal.z : uReveal.w;
-        float local = clamp(rv * 1.5 - rnd * 0.5, 0.0, 1.0);
+        float local = clamp(rv * 1.5 - rnd * 0.5, 0.0, 1.0), lv = 1.0;
         if (local < 1.0) {
+          // the entry cloud: every dot starts on a small lumpy ball around the room's gathering
+          // point and flies home, glowing a little until it settles
           float k = 1.0 - local; k = k * k * (3.0 - 2.0 * k);
-          wp.xyz += ((h3(rnd + s2) - 0.5) * vec3(1.4, 1.0, 1.4) + vec3(0.0, 0.25, 0.0)) * k;
+          vec3 dir = normalize(h3(rnd + s2) - 0.5 + 1e-4);
+          float lump = 1.0 + 0.28 * sin(dir.x * 5.3 + dir.y * 3.1) * sin(dir.z * 4.7 - dir.y * 2.3) + 0.12 * sin(dir.y * 9.1 + dir.x * 7.7);
+          vec4 RC = uRoomC[room];
+          vec3 ball = RC.xyz + dir * RC.w * lump * (0.55 + 0.45 * pow(fract(s2 * 7.31 + rnd), 0.5));
+          wp.xyz = mix(wp.xyz, ball, k);
+          glow += k * k * 0.7;
+          sz *= 1.0 - 0.35 * k;
+          lv *= mix(1.0, smoothstep(0.3, 0.9, distance(wp.xyz, cameraPosition)), k); // flying past her eyes: faded
+        }
+        // the prologue letting go: up, a slow curl, smaller, then gone
+        if (uLeave > 0.0) {
+          float q = clamp((uLeave - rnd * 0.4 - s2 * 0.1) / 0.5, 0.0, 1.0), e = q * q * (3.0 - 2.0 * q);
+          vec3 ph = h3(s2 * 3.7 + rnd * 9.1) * 6.2832;
+          wp.xyz += vec3(sin(e * 2.6 + ph.x) * 0.22 * e, e * e * (0.9 + 0.8 * fract(rnd * 13.1)), cos(e * 2.2 + ph.z) * 0.22 * e);
+          sz *= 1.0 - 0.85 * e;
+          glow += e * (1.0 - e) * 0.6;
+          if (q >= 1.0) { off(); return; }
+          lv = (1.0 - e * e) * mix(1.0, smoothstep(0.35, 1.1, distance(wp.xyz, cameraPosition)), e); // never a big disc in her face
         }
 
         // light
@@ -182,7 +236,7 @@ export function makePointMaterial() {
           float att = clamp(1.0 - dl / uLPos[i].w, 0.0, 1.0); att *= att;
           L += uLCol[i].rgb * att * (0.3 + 0.7 * max(dot(n, d / dl), 0.0)) * mix(1.0, ao, 0.6);
         }
-        vec3 c = color * L * (1.0 + 0.25 * uPulse) + color * (aB.x + uGlow + glow) * 1.6 + vec3(0.9, 0.75, 0.5) * rip * 0.25;
+        vec3 c = color * L * (1.0 + 0.25 * uPulse) + color * (aB.x + uGlow + glow) * 1.6 + vec3(0.9, 0.75, 0.5) * (rip * 0.25 + wake * 0.4);
         vec4 mv = viewMatrix * wp;
         // pull each dot toward the eye by its radius so it never sinks into the surface behind it
         // dots: one world size, key objects 70% of it (finer detail up close); classic: by density
@@ -195,7 +249,7 @@ export function makePointMaterial() {
         vCol = mix(c, uFogCol, f * uHaze);
         // fades go toward the void (dots stay opaque); classic fades with alpha too
         vCol = mix(uFogCol, vCol, uGlobalFade);
-        vA = dk * mix(0.9, 1.0, uClassic) * uOpacity * smoothstep(0.06, 0.2, dist) * hole * mix(0.55, 1.0, local) * mix(1.0, (1.0 - f * 0.5) * uGlobalFade, uClassic);
+        vA = dk * lv * mix(0.9, 1.0, uClassic) * uOpacity * smoothstep(0.06, 0.2, dist) * hole * mix(0.55, 1.0, local) * mix(1.0, (1.0 - f * 0.5) * uGlobalFade, uClassic);
         gl_Position = projectionMatrix * mv;
         // plain perspective: one world size, so near dots are open and far ones dense
         float px = uSize * ks * sz * uDotScale * mix(uSizeMul, 1.0, uClassic) * uProj / max(dist, 0.05);

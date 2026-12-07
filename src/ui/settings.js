@@ -62,7 +62,7 @@ export function openSettings({ touch = false, canReset = true, onReset, onClose 
     <button type="button" class="set-defaults">Put settings back to how they started</button>
   </div>`;
   document.getElementById('app').append(el);
-  const strip = makeLace(el, { theme: 'white', layout: 'strip' });
+  const strip = makeLace(el, { theme: 'white', layout: 'strip', draw: true });
   requestAnimationFrame(() => el.classList.add('is-open'));
   panelUp(true);
   const last = document.activeElement;

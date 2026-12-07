@@ -282,8 +282,36 @@ button { font: inherit; color: inherit; }
 .lemon.is-found { display: none; }
 
 /* ---------- letter ---------- */
-.letter { position: fixed; inset: 0; z-index: 26; display: grid; place-items: center; padding: calc(64px + var(--safe-t)) 18px calc(24px + var(--safe-b)); }
+.letter { position: fixed; inset: 0; z-index: 26; background: rgba(33, 11, 44, .55); }
+/* the side holds the page and its big lace; the wall holds the collage */
+.letter__side { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: calc(64px + var(--safe-t)) 18px calc(24px + var(--safe-b)); }
+.letter__side > .letter__page { z-index: 1; }
+.letter__wall { position: absolute; inset: 0; opacity: .35; }
 .letter__page { position: relative; width: min(580px, 100%); max-height: 100%; padding: 48px 42px 40px; display: flex; flex-direction: column; gap: 16px; }
+/* desktop, and any phone held sideways: the letter on the left half, the collage on the right */
+@media (min-aspect-ratio: 1/1) {
+  .letter__side { right: 50%; padding-left: 28px; padding-right: 28px; }
+  .letter__wall { left: 50%; opacity: 1; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .letter__side { padding: calc(14px + var(--safe-t)) 14px calc(12px + var(--safe-b)) calc(14px + var(--safe-l, 0px)); }
+  .letter__page { padding: 26px 26px 20px; gap: 10px; }
+}
+
+/* the collage: a grid of mixed tiles, faint plum, drifting up */
+.collage { position: absolute; inset: 0; overflow: hidden; contain: strict; }
+.collage__track { display: grid; row-gap: 8px; padding: 0 8px; will-change: transform; }
+.collage__grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: clamp(70px, 11vw, 150px); grid-auto-flow: dense; gap: 8px; }
+.collage__tile { position: relative; overflow: hidden; border-radius: 10px; background: rgba(85, 40, 111, .35); }
+.collage__tile--wide { grid-column: span 2; }
+.collage__tile--tall { grid-row: span 2; }
+.collage__tile--big { grid-column: span 2; grid-row: span 2; }
+.collage__tile--strip { grid-row: span 3; }
+.collage__tile img, .collage__tile video { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; opacity: 0; transition: opacity .9s var(--ease-soft); }
+.collage__tile.is-in img, .collage__tile.is-in video { opacity: 1; }
+.collage__tile::after { content: ''; position: absolute; inset: 0; background: rgba(85, 40, 111, .16); border-radius: inherit; pointer-events: none; }
+@media (max-height: 500px) and (orientation: landscape) { .collage__grid { grid-auto-rows: 64px; gap: 6px; } .collage__track { row-gap: 6px; padding: 0 6px; } .collage__tile { border-radius: 8px; } }
+@media (max-aspect-ratio: 1/1) { .collage__grid { grid-auto-rows: 26vw; } }
 .letter__lines { font-family: var(--hand); font-size: clamp(1.25rem, 4.8vw, 1.55rem); line-height: 1.4; color: var(--paper); overflow-y: auto; min-height: 0; scrollbar-width: thin; }
 .letter__lines p { margin: 0 0 .7em; opacity: 0; transform: translateY(6px); transition: opacity 1.1s var(--ease-soft), transform 1.1s var(--ease-out); }
 .letter__lines p.is-in { opacity: 1; transform: none; }
@@ -323,6 +351,12 @@ button { font: inherit; color: inherit; }
 .sheet .sheet__stage { flex: 1 1 auto; min-height: 150px; height: auto; }
 @media (max-height: 500px) and (orientation: landscape) { .sheet { height: auto; } }
 .letter__page { background: rgba(33, 11, 44, .86); border-radius: 18px; }
+/* a phone held upright: the page is paper over the faint collage */
+@media (max-aspect-ratio: 1/1) {
+  .letter__page { background: rgba(251, 243, 238, .94); box-shadow: 0 20px 50px -24px rgba(0, 0, 0, .6); }
+  .letter__page .letter__lines { color: var(--night); }
+  .letter__page .letter__placeholder { color: var(--burgundy); border-color: var(--burgundy); }
+}
 .letter__page .lace { opacity: .95; }
 
 /* ---------- walk ---------- */
@@ -472,8 +506,8 @@ body.panel-up .hud { opacity: 0; transform: translateY(-14px); pointer-events: n
 .sheet { padding-top: calc(34px * var(--ui-scale, 1) + var(--safe-t)); }
 .lace-cv--strip { width: 96px; }
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
-  .sheet { padding-top: calc(44px * var(--ui-scale, 1) + var(--safe-t)); padding-left: 76px; }
-  .settings { padding-top: calc(44px * var(--ui-scale, 1) + var(--safe-t)); padding-left: 76px; }
+  .sheet { padding-top: calc(44px * var(--ui-scale, 1) + var(--safe-t)); padding-left: calc(80px * var(--ui-scale, 1)); } /* 1.5x the strip's 52 px */
+  .settings { padding-top: calc(44px * var(--ui-scale, 1) + var(--safe-t)); padding-left: calc(80px * var(--ui-scale, 1)); }
   /* media fills the column at full width, stacked; the panel scrolls */
   .sheet__stage.is-stack { flex: 0 0 auto !important; display: block; min-height: 0 !important; }
   .sheet__stage.is-stack > div { height: auto !important; }
@@ -499,7 +533,11 @@ body.panel-up .hud { opacity: 0; transform: translateY(-14px); pointer-events: n
   .note .note__in { max-height: calc(min(84dvh, 820px) - 64px); }
   .note .note__media img, .note .note__media video { max-height: min(46vh, 420px); }
 }
-.lace-cv--frame { position: absolute; inset: -28px; width: calc(100% + 56px); height: calc(100% + 56px); pointer-events: none; }
+/* round 5: the frame's lace lives inside the card's own box and the card clips it; the words
+   keep 1.5x the lace band (22 px) clear on every side, scaled with the text size */
+.lace-cv--frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.note, .note.note--wide { overflow: clip; padding: calc(36px * var(--ui-scale, 1)) calc(36px * var(--ui-scale, 1)) calc(36px * var(--ui-scale, 1) + var(--safe-b)); }
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) { .note, .note.note--wide { padding: calc(38px * var(--ui-scale, 1)); } }
 .note > *:not(.lace-cv) { position: relative; }
 @media (prefers-reduced-motion: reduce) { .note, .note.is-open { transition: opacity .3s !important; } }
 

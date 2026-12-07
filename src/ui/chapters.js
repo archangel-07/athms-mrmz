@@ -57,7 +57,7 @@ function makeSheet(id, { action = ui.back } = {}) {
   const stage = el.querySelector('.sheet__stage');
   const close = el.querySelector('.sheet__close');
   close.style.visibility = 'hidden';
-  const strip = makeLace(el, { theme: 'white', layout: 'strip' });
+  const strip = makeLace(el, { theme: 'white', layout: 'strip', draw: true });
   requestAnimationFrame(() => el.classList.add('is-open'));
   panelUp(true);
   const done = new Promise((res) => {
@@ -492,7 +492,7 @@ function makeNote(id) {
   // a small story: a centered card in a lace frame (no side panel)
   el.innerHTML = `<div class="note__in"><p class="note__line"></p><div class="note__row"><div class="note__media"></div><button type="button" class="btn btn--burgundy">${ui.littleBack}</button></div></div>`;
   document.getElementById('app').append(el);
-  const strip = makeLace(el, { theme: 'white', layout: 'frame' });
+  const strip = makeLace(el, { theme: 'white', layout: 'frame', draw: true });
   requestAnimationFrame(() => el.classList.add('is-open'));
   const line = el.querySelector('.note__line');
   const btn = el.querySelector('button');

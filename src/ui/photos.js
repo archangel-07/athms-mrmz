@@ -15,6 +15,16 @@ export function photo({ key, alt, small = false, size = 'card', tilt = '', maxH,
   if (maxH) img.style.maxHeight = maxH;
   fig.append(img);
   fig.ready = media.url(key, size).then((u) => { img.src = u; return img.decode?.().catch(() => {}); }).catch(() => { img.alt = `${alt} (couldn't load)`; });
+  // sharp at the screen's pixel ratio: a card shown bigger than its pixels swaps to the full size
+  const full = media.info(key, 'full');
+  if (size !== 'full' && full.w > m.w) {
+    const ro = new ResizeObserver(() => {
+      if (img.clientWidth * Math.min(2, devicePixelRatio || 1) <= m.w * 1.05) return;
+      ro.disconnect();
+      fig.ready.then(() => media.url(key, 'full')).then((u) => { const n = new Image(); n.src = u; return n.decode().then(() => { img.src = u; }); }).catch(() => {});
+    });
+    ro.observe(img);
+  }
   if (zoom) fig.addEventListener('click', () => lightbox({ key, alt, small }));
   return fig;
 }

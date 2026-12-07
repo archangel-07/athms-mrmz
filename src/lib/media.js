@@ -23,3 +23,14 @@ export function url(key, size = 'card') {
 }
 
 export const preload = (keys, size = 'card') => Promise.allSettled(keys.map((k) => url(k, size)));
+
+// A URL of its own, for a caller that frees it (URL.revokeObjectURL) when done; the
+// letter's collage uses this so its memory stays flat while it scrolls.
+export function fresh(key, size = 'card') {
+  const { f, type } = info(key, size);
+  return fetch(`${BASE}m/${f}.bin`)
+    .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    .then(decrypt)
+    .then((plain) => URL.createObjectURL(new Blob([plain], { type })));
+}
+export const keys = () => Object.keys(manifest);

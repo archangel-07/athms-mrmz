@@ -115,14 +115,18 @@ class Walk {
     this.revealed = new Set(seen);
     const v = this.u.uReveal.value, all = reduced() || this.classic;
     for (const [room, i] of Object.entries(ROOMS)) v.setComponent(i, all || this.revealed.has(room) ? 1 : 0);
+    // where each room's dots gather from: a small ball in the middle of the room
+    const C = { bedroom: [2.1, 1.2, 1.9, 0.75], bath: [5.2, 1.2, 1.9, 0.5], kitchen: [7.9, 1.2, 1.9, 0.65], living: [4.4, 1.25, 5.8, 0.9] };
+    for (const [room, i] of Object.entries(ROOMS)) this.u.uRoomC.value[i].set(...C[room]);
   }
-  reveal(room) {
-    if (!room || this.revealed.has(room)) return;
+  reveal(room, dur = 1.15, again = false) {
+    if (!room || (this.revealed.has(room) && !again)) return;
+    if (again && !reduced() && !this.classic) this.u.uReveal.value.setComponent(ROOMS[room], 0);
     this.revealed.add(room);
     try { sessionStorage.setItem('ofy.revealed', JSON.stringify([...this.revealed])); } catch { /* ignore */ }
     const v = this.u.uReveal.value, i = ROOMS[room], o = { k: v.getComponent(i) };
     if (reduced() || this.classic) { v.setComponent(i, 1); return; }
-    gsap.to(o, { k: 1, duration: 1.15, ease: 'power2.out', onUpdate: () => v.setComponent(i, o.k) });
+    gsap.to(o, { k: 1, duration: dur, ease: 'power2.out', onUpdate: () => v.setComponent(i, o.k) });
   }
 
   // dots or classic, light or dark void: uniforms and material swaps only
@@ -133,6 +137,7 @@ class Walk {
     this.u.uClassic.value = cl ? 1 : 0;
     this.u.uHaze.value = cl ? 0.65 : dark ? 0.5 : 0.55;
     if (this.hu) { this.hu.uClassic.value = cl ? 1 : 0; this.hu.uFogCol.value.set(cl ? '#1E1430' : '#210B2C'); }
+    this._dawnCol = new THREE.Color();
     this.hallVoid = new THREE.Color(cl ? '#140C20' : '#210B2C');
     for (const m of [...(this.meshes || []), ...(this.hallMeshes || [])]) if (m.userData.matDots) m.material = cl ? m.userData.matClassic : m.userData.matDots;
     const cu = this.post.comp.uniforms;
@@ -471,17 +476,25 @@ class Walk {
     audio.play('whoosh');
     const w = this.walker; w.pos.set(START.x, START.z); w.yaw = START.yaw; w.pitch = -0.04; w.update(0.016);
     this.u.uGlobalFade.value = 1;
-    gsap.delayedCall(0.6, () => this.reveal('living'));
-    gsap.delayedCall(1.2, () => document.body.classList.remove('is-night'));
     const cu = this.post.comp.uniforms;
-    const done = () => { cu.uWipe.value = -1; this.enterWalk(); };
-    if (reduced()) { // a fade instead of the wipe
+    const done = () => { cu.uWipe.value = -1; this.hu.uLeave.value = 0; this.dawnK = null; this.enterWalk(); };
+    if (reduced()) { // a fade instead of the dissolve
+      this.reveal('living');
+      gsap.delayedCall(0.6, () => document.body.classList.remove('is-night'));
       this.u.uGlobalFade.value = 0; this.mode = 'dawnfade';
       gsap.timeline({ onComplete: done }).to(this.hu.uGlobalFade, { value: 0, duration: 0.6 }).add(() => { this.mode = 'walk-in'; }).to(this.u.uGlobalFade, { value: 1, duration: 0.8 });
       return;
     }
-    cu.uWipe.value = -0.15;
-    gsap.to(cu.uWipe, { value: 1.2, duration: 3, ease: 'sine.inOut', onComplete: done });
+    // The dissolve, about 2 s: the prologue's dots drift up, curl and fade, each on its own
+    // time, while the living room gathers in from its glowing ball. Both are drawn in the
+    // same frame (the hallway over the room), so nothing slides and nothing is overlaid.
+    this.dawnK = 0;
+    const hu = this.hu, all = gsap.timeline({ onComplete: done });
+    all.to(hu.uLeave, { value: 1, duration: 1.8, ease: 'sine.in' }, 0)
+      .to(this, { dawnK: 1, duration: 1.3, ease: 'sine.inOut' }, 0.4)
+      .add(() => this.reveal('living', 1.5, true), 0.25)
+      .add(() => document.body.classList.remove('is-night'), 0.9)
+      .to({}, { duration: 0.1 }, 1.95);
   }
 
   // Every object's starting transform, so the final button can put the apartment back.
@@ -972,6 +985,34 @@ class Walk {
       if (best.t.kind === 'lemon') this.lemon(best.t.id);
       else this.openSpot(best.t.id);
     } else if (wall) this.rip(wall.point, 0.9);
+  }
+
+  // A drag leaves a wake: each frame the point under the finger (on the walls and floor) is
+  // added to a short path in the world, and the shader runs one wave along all of it.
+  dragWake() {
+    const u = this.u, P = u.uPath.value, box = u.uPathBox.value, lk = this.walker.look;
+    if (lk?.moved && !this.walker.locked && this.mode === 'walk' && !reduced()) {
+      const rc = this._rc ||= new THREE.Raycaster();
+      rc.far = 12;
+      rc.setFromCamera(V2.set((lk.x / innerWidth) * 2 - 1, -(lk.y / innerHeight) * 2 + 1, 0), this.cam);
+      this._shell ||= this.meshes.filter((m) => { const k = m.userData.look.kind; return k === 'wall' || k === 'floor'; });
+      const hit = rc.intersectObjects(this._shell, false)[0];
+      const last = P[P.length - 1];
+      if (hit) {
+        const q = hit.point, d = last.w > -50 ? Math.hypot(q.x - last.x, q.y - last.y, q.z - last.z) : 9;
+        if (d > 0.07 || (this.clock - last.w > 0.12 && d > 0.015)) {
+          for (let i = 0; i < P.length - 1; i++) P[i].copy(P[i + 1]);
+          last.set(q.x, q.y, q.z, this.clock);
+        }
+      }
+    }
+    // the sphere the shader tests first: around every point still making waves
+    let n = 0, cx = 0, cy = 0, cz = 0;
+    for (const p of P) if (p.w > -50 && this.clock - p.w < 2.9) { n++; cx += p.x; cy += p.y; cz += p.z; }
+    if (!n) { box.w = 0; return; }
+    cx /= n; cy /= n; cz /= n;
+    let rr = 0; for (const p of P) if (p.w > -50 && this.clock - p.w < 2.9) rr = Math.max(rr, Math.hypot(p.x - cx, p.y - cy, p.z - cz));
+    box.set(cx, cy, cz, rr + 3.5);
   }
 
   rip(p, amp = 1, u = this.u) { u.uRip.value[this.ripI++ % 4].set(p.x, p.y, p.z, this.clock - (1 - Math.min(1, amp)) * 0.3); }
@@ -1526,16 +1567,21 @@ class Walk {
       const wk = this.walker, on = mode === 'walk' && (wk.locked || (this.touch && wk.dragging));
       this.reticle.classList.toggle('is-on', on); this.reticle.classList.toggle('is-hot', on && !!this.target);
       this.chTick?.(this.clock, dt);
+      this.dragWake();
       this.spk3?.update();
       if (this.clock > (this.nextGlint ??= 6)) { this.nextGlint = this.clock + 9 + Math.random() * 2; this.glint(); }
     }
     const r = this.r;
     const drawHall = () => { r.setClearColor(this.hallVoid, 1); r.clear(); r.render(this.hscene, this.hcam); };
     const drawApt = () => { r.setClearColor(this.voidCol, 1); r.clear(); r.render(this.scene, this.cam); };
-    if (mode === 'dawn') {
-      const rt = this.post.wipeTarget();
-      r.setRenderTarget(rt); drawHall();
-      this.post.render(drawApt, this.clock, rt.texture);
+    if (mode === 'dawn') { // the room behind, the hallway's last dots in front of it
+      const both = () => {
+        r.setClearColor(this._dawnCol.copy(this.hallVoid).lerp(this.voidCol, this.dawnK || 0), 1); r.clear();
+        const ac = r.autoClear; r.autoClear = false;
+        r.render(this.scene, this.cam); r.clearDepth(); r.render(this.hscene, this.hcam);
+        r.autoClear = ac;
+      };
+      this.post.render(both, this.clock);
     } else if (hall) this.post.render(drawHall, this.clock);
     else if (apt) this.post.render(drawApt, this.clock);
     else this.post.render(() => { r.setClearColor(this.voidCol, 1); r.clear(); }, this.clock);
