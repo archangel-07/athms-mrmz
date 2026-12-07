@@ -11,42 +11,42 @@ export const prologue = [
 export const chapters = {
   c1: {
     n: 1, title: 'Fangs',
-    text: 'Halloween weekend. Dark angel, a beautiful vampire and one very good kiss. So good a fang came off <3',
+    text: 'Once upon a time, on Halloween weekend, a dark angel and a beautiful vampire had one very good kiss. So good a fang came off <3',
     photos: [
       { key: 'fangs_hall', alt: 'Madeline in a black corset and plastic vampire fangs, laughing, while Angelo hugs her from behind in black angel wings and a feather halo, in a dorm hallway.' },
       { key: 'fangs_zoo', alt: 'Angelo and Madeline at a Halloween party dressed as Nick and Judy from Zootopia, in front of a wall of yellow caution tape. She is wearing bunny ears and throwing a peace sign.' },
     ],
   },
   c2: {
-    n: 2, title: 'Baking',
-    text: 'We baked something really sweet. And then we got a little carried away with the night. Iykyk :)',
+    n: 2, title: 'Baking Date',
+    text: 'We baked something really, really sweet. And after that we may have gotten a little carried away with the night, iykyk ;)',
     photos: [],
   },
   c3: {
     n: 3, title: 'Red Panda',
-    text: 'I nervously pause behind my door, a basket of your favorite things and a letterboard with a question on the other side of it. You said yes!',
+    text: 'I nervously paused behind my door, a basket of your favorite things and a letterboard with an important question on the other side of it. You said yes, and now we\'re here!',
     photos: [
       { key: 'ask_board', alt: 'Madeline smiling and holding a bouquet of red tulips. Behind her on the bed are a letterboard that reads May I be your boyfriend?, a round red panda plush, and a gift basket with chips, a card and a Minion mug.' },
     ],
     board: ['MAY I BE', 'YOUR', 'BOYFRIEND?'],
   },
   c4: {
-    n: 4, title: 'Birthday',
-    text: 'My first birthday away from home, and my first Valentine too. Spider-Man still sits next to the Red Panda.',
+    n: 4, title: '2-in-1 Birthday and Valentines',
+    text: 'My first birthday away from home, and my first Valentine too. I hope that Spider-Man can sit next to the Red Panda forever!',
     photos: [
       { key: 'val_rose', alt: 'Angelo in a red sweater and Madeline in a cream polka-dot dress holding a single red rose, both smiling in front of a white door.' },
       { key: 'val_plush', alt: 'A Spider-Man plush and a round red panda plush sitting side by side against the pillows of a bed.' },
     ],
   },
   c5: {
-    n: 5, title: 'Tub',
-    text: "We said we'd be quick. We were not quick. Somewhere between a hypothetical and a silly joke, we laughed so hard neither of us could breathe.",
+    n: 5, title: 'Shower Time',
+    text: "We said we'd be quick. We were NOT quick. Talking, reminiscing, making crazy hypotheticals, and hilarious jokes made us laugh so hard neither of us could breathe.",
     photos: [],
     whatifs: ['What if...', 'Omg imagine..', 'HAHA', "Stopppp I can't breathe!", '*giggling*', 'Remember that time...'],
   },
   c6: {
-    n: 6, title: 'Clock',
-    text: 'Only three weekends all summer. During the four hour drive there, I was hopeful. During the four hours back, I was quiet, but still glad.',
+    n: 6, title: 'You Are Worth The Wait',
+    text: 'We were only able to visit each other three times all summer. During the four hour drive there, I was hopeful. During the four hours back, I was quiet, but still glad. You are worth all the times I\'ve had to wait and more, my love <3',
     photos: [
       { key: 'summer_hill', date: 'May 31', alt: 'A selfie of the two of them under a wooden shelter, green Texas hill country and pink wildflowers behind them.' },
       { key: 'summer_matcha', date: 'July 5', alt: 'The two of them at a wooden table with two iced matcha drinks, paintings on the wall behind them.' },
@@ -55,10 +55,10 @@ export const chapters = {
   },
   c7: {
     n: 7, title: 'Mirror',
-    text: "There's a dimple on the left side of your face. It never fails to show up right when your smirk does. I always look forward to it.",
+    text: "There's a dimple on the left side of your face which never fails to show up with the slightest smirk you make. It's one of my favorite things about you, and I look forward to it everytime I see you.",
     photos: [
-      { key: 'smirk', alt: 'Madeline smirking sideways at the camera and making a finger heart.', small: true },
       { key: 'mirror_ring', alt: 'Madeline doing her makeup in a round ring-light mirror, lip liner in hand, wearing bunny ears.' },
+      { key: 'smirk', alt: 'Madeline smirking sideways at the camera and making a finger heart.', small: true }
     ],
   },
 };
@@ -68,7 +68,7 @@ export const little = {
   b: { title: 'Lego tulips', text: "Tulips that bloom forever and never need water. Cool, right?",
     photos: [{ key: 'tulips', alt: 'A vase of Lego tulips in pink, red, yellow, orange and purple next to a laptop playing music.' }] },
   c: { title: 'Gaming desk', text: "Cyberpunk, It Takes Two, Black Clover, and most of the movies we've watched. All from here." },
-  d: { title: 'Photobooth board', text: "Okay, we'll do this pose, and then this one... and of course we have to do the finger heart hehehe <3",
+  d: { title: 'Photobooth board', text: "Okay, we'll do this pose, and then this one... and of course we have to do the finger heart!",
     strips: [
       { key: 'strip_pink', alt: 'Color photobooth strip on pink gingham: four poses, one with a kiss on the cheek and one with a finger heart.' },
       { key: 'strip_chii', alt: 'Pink photobooth strip with cartoon stickers: four poses including a kiss and a hand heart.' },
@@ -107,7 +107,7 @@ export const ui = { // [mine], all of it
   closeText: 'Back to the dots',
   medalsLabel: 'Progress',
   lemonLabel: 'A tiny lemon',
-  noGL: "This phone couldn't draw the dots, so here's everything as text and photos instead.",
+  noGL: "Oh no! This phone couldn't draw the dots, so here's everything as text and photos instead.",
 };
 
-export const credits = 'Sound effects from Pixabay, Mixkit and the Sonniss GDC bundle, all royalty-free. Type: Fraunces, Gaegu and DM Sans (SIL Open Font License).';
+export const credits = 'Sound effects from Pixabay, Mixkit and the Sonniss GDC bundle. Fonts: Fraunces, Gaegu and DM Sans (SIL Open Font License). I love you Madeline, happy 1 year <3';
