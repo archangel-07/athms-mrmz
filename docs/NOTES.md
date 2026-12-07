@@ -127,3 +127,16 @@ the heads at least 1 cm clear (5% margin on their radii).
 - Objects in the room: `src/walk/sparkle3d.js`, a pool of three point systems (460 gold dots desktop, 260 phones, 4 four-point glints, one core). Positions come from per-dot seeds in the vertex shader, so a burst uploads only a few uniforms. Depth-tested (furniture and walls hide it), additive and above the bloom threshold. It starts at the top of the object's bounding box and spirals up and out, about a third of the screen high at that distance, and fades over 5.2 s. Three variants tied to the three sounds, never the same twice in a row, random rotation and direction. No rings. Compiled in the warm-up (programs 14).
 - UI (discovery counter, the letter's yes): the small 2D gold stars from before round 3 (`sparkle()` in `src/lib/fx.js`), no sound.
 - Reduce motion: neither, and no sparkle sound.
+
+### Interaction and frames
+- Click rules: nothing opens from farther than 3 m (eye to the nearest side of the target's bounding sphere; lemons 2.4 m) or through anything solid. `seen()` casts rays from the eye to four points on the target against every mesh that writes the depth layer (glass and the frosted curtain excepted), ignoring the target's own meshes. Out of reach or hidden: no hover, no label, no reticle tint, and a tap does nothing. `scripts/check-reach.cjs` finds a walkable spot for every object and lemon that picks it, checks none picks beyond 3.3 m, and one through a wall.
+- Small stories: a card on the right on wide screens (28% wide, 52 px in, centered vertically) in the lace frame; the camera offset keeps the object in the left two thirds. Phones: a bottom sheet (46% high) with the object above it.
+- Enter closes a chapter or a small story once it can close (the same as its button); Esc still works. It is caught in the capture phase and stopped, so it never reaches the look-around lock or the settings, and it leaves other focused controls alone. The hints show "Enter to close".
+- Story timing: photos and clips wait hidden (`.photo.is-waiting`, space kept) until `resolvePhoto`. `gallery.reveal(stagger, base)` waits `base` (0.6 s) after the text starts; `gallery.step(i)` shows one (the clock: one per turn). Fangs: no ICAN strip; pick them up, then "give them a shake" (second interaction), then the text, then the photos. Mirror: text first. `scripts/check-timing.cjs` logs animation, text and photo times per story and fails if a photo comes first.
+- Lemons: no counter, no "x of 3" anywhere (UI, DOM, aria); progress is still saved. The found note, sparkle and sound stay; the last one says exactly "Omg, how'd you find them all?! 🤫🤗".
+
+### UI placement
+- Controls and hints sit at the top left under the discovery counter (58 px down; phones 152 px, under the counter's own row), in the settings look.
+- The loader and the login share one lace pattern: `lacePair()` picks a seed and a variant (never the last one, remembered in localStorage) for both.
+- Prologue captions on a phone held sideways: one bar sized from the height (at most 22% of it), the Next button beside it.
+- Classic look: label and toggle only.

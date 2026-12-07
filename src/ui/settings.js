@@ -24,7 +24,7 @@ const MAIN = [
   range('density', 'Dot density', 0.4, 1, 0.05, pct),
 ];
 const ADVANCED = [
-  toggle('classic', 'Classic look', 'The round 2 style: soft dots on dim surfaces'),
+  toggle('classic', 'Classic look'),
   toggle('fps', 'Frame rate counter'),
 ];
 
@@ -57,7 +57,7 @@ export function openSettings({ touch = false, canReset = true, onReset, onClose 
       <button type="button" class="keycap-btn" aria-describedby="set-key-l"><kbd>${keyName(settings.get('lockKey'))}</kbd><span class="keycap-btn__txt">Change</span></button></div>`}
     <details class="set-adv"><summary>Advanced</summary>${ADVANCED.map(row).join('')}</details>
     <div class="set set--reset"><button type="button" class="btn btn--ghost set-reset">Reset progress</button>
-      <div class="set-confirm" hidden><p class="set__hint">This clears the medallions and lemons and starts again from the hallway. Your settings stay.</p>
+      <div class="set-confirm" hidden><p class="set__hint">This clears the medallions and everything you found, and starts again from the hallway. Your settings stay.</p>
         <div class="set-confirm__row"><button type="button" class="btn btn--burgundy set-reset-yes">Yes, start over</button><button type="button" class="btn btn--ghost set-reset-no">Keep my progress</button></div></div></div>
     <button type="button" class="set-defaults">Put settings back to how they started</button>
   </div>`;

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import { chapters as CH, little as LT, ui } from '../content/copy.js';
 import * as audio from '../audio/audio.js';
-import { reveal, resolvePhoto, sparkle } from '../lib/fx.js';
+import { reveal, resolvePhoto, timing } from '../lib/fx.js';
 import { makeLace } from '../lib/lacecanvas.js';
 import { reduced } from '../lib/motion.js';
 import { photo, video, lightbox } from './photos.js';
@@ -24,6 +24,17 @@ function trapTab(el, e) {
   if (i === -1) { e.preventDefault(); f[0].focus(); }
   else if (e.shiftKey && i === 0) { e.preventDefault(); f[f.length - 1].focus(); }
   else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+}
+
+// Enter closes a frame after reading, like its close button. Not while typing, and not
+// when another control has focus (a pager or a video keeps its own Enter). It stops
+// there, so the same key press never reaches the look-around lock or the settings.
+function enterCloses(e, closeBtn) {
+  if (e.key !== 'Enter' || e.repeat || e.isComposing) return false;
+  const t = e.target;
+  if (t !== closeBtn && t.closest?.('input, textarea, select, button, a, video, [contenteditable]')) return false;
+  e.preventDefault(); e.stopImmediatePropagation();
+  return true;
 }
 
 // ---------------------------------------------------------------- sheet
@@ -50,13 +61,17 @@ function makeSheet(id, { action = ui.back } = {}) {
   requestAnimationFrame(() => el.classList.add('is-open'));
   panelUp(true);
   const done = new Promise((res) => {
-    const finish = () => { removeEventListener('keydown', onKey); removeEventListener('pointerdown', onScene); el.classList.remove('is-open'); panelUp(false); setTimeout(() => { strip.stop(); el.remove(); }, 650); res(); };
+    const finish = () => { removeEventListener('keydown', onKey, true); removeEventListener('pointerdown', onScene); el.classList.remove('is-open'); panelUp(false); setTimeout(() => { strip.stop(); el.remove(); }, 650); res(); };
     const ready = () => close.style.visibility !== 'hidden' && !document.querySelector('.lightbox');
-    const onKey = (e) => { trapTab(el, e); if (e.key === 'Escape' && ready()) finish(); };
+    const onKey = (e) => {
+      trapTab(el, e);
+      if (e.key === 'Escape' && ready()) finish();
+      else if (enterCloses(e, close) && ready()) { audio.play('tap'); finish(); }
+    };
     // a click on the scene closes it too, once the story has finished
     const onScene = (e) => { if (e.target.id === 'gl' && ready()) { audio.play('tap'); finish(); } };
     close.addEventListener('click', () => { audio.play('tap'); finish(); });
-    addEventListener('keydown', onKey);
+    addEventListener('keydown', onKey, true); // capture: Enter closes here and goes no further
     addEventListener('pointerdown', onScene);
   });
   setTimeout(() => el.querySelector('.sheet__title').focus({ preventScroll: true }), 120);
@@ -79,7 +94,7 @@ function gallery(stage, list, { dates = false } = {}) {
   wrap.append(row);
   stage.append(wrap);
   const figs = list.map((p, i) => {
-    const f = photo({ ...p, tilt: i % 2 ? 'r' : 'l' });
+    const f = photo({ ...p, tilt: i % 2 ? 'r' : 'l' }); f.classList.add('is-waiting');
     if (dates && p.date) { const cap = document.createElement('span'); cap.className = 'sr-only'; cap.textContent = p.date; f.append(cap); f.dataset.date = p.date; }
     return f;
   });
@@ -158,11 +173,14 @@ function gallery(stage, list, { dates = false } = {}) {
   return {
     figs, wrap,
     get mode() { return mode; },
-    async reveal(stagger = 0.35) {
-      if (mode !== 'pager') figs.forEach((f, i) => f.ready.then(() => resolvePhoto(f, i * stagger)));
-      else { await figs[cur].ready; resolvePhoto(figs[cur]); }
+    // after the text has begun: the first photo waits `base` seconds, the rest follow
+    async reveal(stagger = 0.35, base = 0.6) {
+      if (mode !== 'pager') figs.forEach((f, i) => f.ready.then(() => resolvePhoto(f, base + i * stagger)));
+      else { await figs[cur].ready; resolvePhoto(figs[cur], base); }
     },
     show,
+    // one photo at its moment (the clock: one per turn), whatever the layout
+    step(i) { if (mode === 'pager') show(i); else figs[i]?.ready.then(() => resolvePhoto(figs[i])); },
     async ready() { await Promise.all(figs.map((f) => f.ready)); },
   };
 }
@@ -190,6 +208,7 @@ function burstAt(ctx, obj, off, amp = 1.2) { ctx.rip(ctx.app.worldPos(obj, off),
 
 // ---------------------------------------------------------------- chapters
 export async function runChapter(id, ctx) {
+  (window.__ofyTiming ||= { id: null, marks: [] }).id = id;
   return SCRIPTS[id](ctx);
 }
 
@@ -200,19 +219,24 @@ const SCRIPTS = {
     const s = makeSheet('c1');
     const g = gallery(s.stage, CH.c1.photos);
     await action(ctx, f, [0, 0.09, 0], 'pick them up');
+    timing('anim');
     audio.play('plastic');
     const home = { y: f.position.y, ry: f.rotation.y };
     gsap.to(f.position, { y: f.position.y + 0.2, duration: D(0.8), ease: 'back.out(1.6)' });
     gsap.to(f.rotation, { y: 0.35, duration: D(0.8), ease: 'power2.out' });
-    // shake: the loose fang wobbles more each time, then lets go and drops onto the nightstand
+    // the second interaction: she shakes them; the loose fang wobbles more each time,
+    // then lets go and drops onto the nightstand (only then the text and the photos)
+    await wait(D(0.8));
+    await action(ctx, f, [0, 0.09, 0], 'give them a shake');
+    timing('shake');
     const { chip, inner } = f.userData;
     const home0 = { p: chip.position.clone(), r: chip.rotation.clone(), s: chip.scale.clone() };
-    const shake = gsap.timeline({ delay: D(0.7) });
+    const shake = gsap.timeline();
     shake.to(f.rotation, { z: 0.12, duration: 0.07, yoyo: true, repeat: reduced() ? 1 : 7, ease: 'sine.inOut' }, 0);
     shake.to(chip.rotation, { z: 0.15, duration: 0.07, yoyo: true, repeat: 3, ease: 'sine.inOut' }, 0);
     shake.to(chip.rotation, { z: 0.45, duration: 0.07, yoyo: true, repeat: 3, ease: 'sine.inOut' }, 0.28);
     shake.add(() => audio.play('plastic', { volume: 0.4, rate: 1.15 }), 0.5);
-    await wait(D(0.7) + 0.6);
+    await wait(0.6);
     f.rotation.z = 0;
     ctx.apt.root.attach(chip); // keep where it is in the world, then fall freely
     const floor = home.y + 0.008; // lands back on the book it was lying on
@@ -231,7 +255,7 @@ const SCRIPTS = {
     burstAt(ctx, f, [0, 0.02, 0], 1.4);
     ctx.app.sparkle3(f, [0, 0.02, 0]);
     s.text();
-    await g.ready().catch(() => {}); g.reveal(0.4);
+    await g.ready().catch(() => {}); g.reveal(0.4); // after the text has started (the first photo waits 0.6 s)
     await wait(D(2));
     s.showClose();
     await s.done;
@@ -245,6 +269,7 @@ const SCRIPTS = {
     const { door, dish, inner } = o.userData;
     const s = makeSheet('c2');
     await action(ctx, o, [0, 0.62, 0.32], 'open the oven');
+    timing('anim');
     audio.play('oven');
     gsap.to(door.rotation, { x: 1.45, duration: D(1.1), ease: 'power2.out' });
     gsap.to(ctx.U(inner).uGlow, { value: 0.5, duration: 1.2 });
@@ -290,6 +315,7 @@ const SCRIPTS = {
     const rows = CH.c3.board.map(() => { const r = document.createElement('div'); r.className = 'board__row'; board.append(r); return r; });
     lb.forEach((r) => { r.scale.x = 0.001; });
     await wait(D(0.6));
+    timing('anim');
     for (let ri = 0; ri < CH.c3.board.length; ri++) {
       const word = CH.c3.board[ri];
       for (const ch of word) {
@@ -322,6 +348,7 @@ const SCRIPTS = {
     const s = makeSheet('c4');
     const g = gallery(s.stage, CH.c4.photos);
     await wait(D(0.6));
+    timing('anim');
     audio.play('thump', { volume: 0.5 });
     gsap.to(sp.userData.body.rotation, { z: 0.26, duration: D(1.1), ease: 'sine.inOut' });
     gsap.to(mei.userData.body.rotation, { z: -0.22, duration: D(1.1), ease: 'sine.inOut', delay: 0.15 });
@@ -336,7 +363,7 @@ const SCRIPTS = {
     audio.play('thump'); audio.play('fanfare', { delay: 0.2 });
     burstAt(ctx, rose, [0, 0.3, 0], 1); ctx.app.sparkle3(rose, [0, 0.3, 0]);
     s.text();
-    await g.ready().catch(() => {}); g.reveal(0.4);
+    await g.ready().catch(() => {}); g.reveal(0.6);
     await wait(D(2.2));
     s.showClose();
     await s.done;
@@ -348,6 +375,7 @@ const SCRIPTS = {
     const silU = sil.flatMap((p) => ctx.Us(p)).map((u) => u.uOpacity);
     const s = makeSheet('c5');
     await action(ctx, curtain, [0, 0.15, 0.05], 'tap the curtain');
+    timing('anim');
     audio.play('curtain');
     audio.play('drip', { delay: 0.7 });
     gsap.to(silU, { value: 0.5, duration: D(0.9) });
@@ -386,16 +414,17 @@ const SCRIPTS = {
     const s = makeSheet('c6');
     const road = makeRoad(); s.extra.append(road.el);
     const g = gallery(s.stage, CH.c6.photos, { dates: true });
+    timing('anim');
     s.text();
-    const gr = g.ready().catch(() => {}); // the hands start right away; photos join when they are decoded
     road.out(D(3.2));
+    // the hands start right away; one photo joins at the end of each turn, in order
     for (let i = 0; i < 3; i++) {
       audio.play('tick', { volume: 0.55 });
       gsap.to(minute.rotation, { z: minute.rotation.z - Math.PI * 2 * 3, duration: D(1.1), ease: 'power1.inOut' });
       gsap.to(hour.rotation, { z: hour.rotation.z - Math.PI * 2 * 0.25, duration: D(1.1), ease: 'power1.inOut' });
       await wait(D(1.15));
       burstAt(ctx, ctx.objs.clock, [0, 0, 0.05], 0.5);
-      gr.then(() => { if (g.mode === 'pager') g.show(i); else if (i === 0) g.reveal(0.5); });
+      g.step(i);
       await wait(D(i === 2 ? 0.6 : 1.4));
     }
     audio.play('pad', { delay: 0.2 });
@@ -411,19 +440,20 @@ const SCRIPTS = {
     const s = makeSheet('c7', { action: ui.keepGoing });
     s.el.querySelector('.sheet__num').textContent = 'Chapter 7, the last one';
     await action(ctx, m, [0, 0.36, 0], 'turn the light on');
+    timing('anim');
     ctx.app.mirrorShimmer?.kill(); ctx.app.mirrorShimmer = null;
     audio.play('hum');
     gsap.fromTo(ringU.uGlow, { value: 0 }, { value: 1.1, duration: D(1.4), ease: 'power2.out' });
     ctx.light('ring', 1.4, 1.4);
     audio.stopSong(); audio.playSong('mirror');
     await wait(D(1.2));
-    const p = burstAt(ctx, m, [0, 0.36, 0], 1.3);
+    burstAt(ctx, m, [0, 0.36, 0], 1.3);
     const g = gallery(s.stage, CH.c7.photos);
-    await g.ready().catch(() => {});
     audio.play('chime');
     ctx.app.sparkle3(m, [0, 0.36, 0]);
-    g.reveal(0.9);
-    s.text(undefined, 1.2);
+    s.text(undefined, 0.4); // the words first, then her smirk
+    await g.ready().catch(() => {});
+    g.reveal(0.9, 1.2);
     await wait(D(4));
     s.showClose();
     await s.done;
@@ -463,24 +493,30 @@ function makeNote(id) {
   const line = el.querySelector('.note__line');
   const btn = el.querySelector('button');
   const done = new Promise((res) => {
-    const finish = () => { removeEventListener('keydown', onKey); removeEventListener('pointerdown', onScene); el.classList.remove('is-open'); setTimeout(() => { strip.stop(); el.remove(); }, 600); res(); };
-    const onKey = (e) => { trapTab(el, e); if (e.key === 'Escape' && !document.querySelector('.lightbox')) finish(); };
+    const finish = () => { removeEventListener('keydown', onKey, true); removeEventListener('pointerdown', onScene); el.classList.remove('is-open'); setTimeout(() => { strip.stop(); el.remove(); }, 600); res(); };
+    const onKey = (e) => {
+      trapTab(el, e);
+      if (document.querySelector('.lightbox')) return;
+      if (e.key === 'Escape') finish();
+      else if (enterCloses(e, btn)) { audio.play('tap'); finish(); }
+    };
     const onScene = (e) => { if (e.target.id === 'gl' && !document.querySelector('.lightbox')) { audio.play('tap'); finish(); } };
     btn.addEventListener('click', () => { audio.play('tap'); finish(); });
-    addEventListener('keydown', onKey);
+    addEventListener('keydown', onKey, true);
     setTimeout(() => addEventListener('pointerdown', onScene), 400);
   });
   setTimeout(() => btn.focus({ preventScroll: true }), 300);
   return { el, line, media: el.querySelector('.note__media'), done, text: () => reveal(line, l.text, { chunk: 3, gap: 0.18 }) };
 }
 
-export async function runLittle(id, ctx) { return LITTLE[id](ctx); }
+export async function runLittle(id, ctx) { (window.__ofyTiming ||= { id: null, marks: [] }).id = id; return LITTLE[id](ctx); }
 
 const LITTLE = {
   async a(ctx) { // Bink bottle: the coffee pours in
     const b = ctx.objs.bink;
     const { fill } = b.userData;
     const n = makeNote('a');
+    timing('anim');
     audio.play('pour');
     const drops = [];
     const top = ctx.app.worldPos(b, [0, 0.2, 0]);
@@ -501,10 +537,10 @@ const LITTLE = {
   async b(ctx) { // tulips bloom one at a time
     const { heads } = ctx.objs.tulips.userData;
     const n = makeNote('b');
-    const f = photo({ ...LT.b.photos[0], tilt: 'r' });
+    const f = photo({ ...LT.b.photos[0], tilt: 'r' }); f.classList.add('is-waiting');
     f.querySelector('img').style.cssText += ';height:min(22vh,150px);width:auto';
     n.media.append(f);
-    f.ready.then(() => resolvePhoto(f, 1.2));
+    timing('anim');
     n.text();
     for (let i = 0; i < heads.length; i++) {
       await wait(D(0.42));
@@ -513,6 +549,7 @@ const LITTLE = {
       burstAt(ctx, heads[i].h, [0, 0, 0], 0.35);
       if (i === heads.length - 1) ctx.app.sparkle3(heads[i].h, [0, 0, 0], { size: 0.8 });
     }
+    f.ready.then(() => resolvePhoto(f, 0.5)); // the photo once they have all bloomed
     await n.done;
   },
 
@@ -520,6 +557,7 @@ const LITTLE = {
     const { screen, lapScreen, keys } = ctx.objs.gaming.userData;
     const sU = ctx.U(screen).uGlow, lU = ctx.U(lapScreen).uGlow, kU = keys.map((k) => ctx.U(k).uGlow);
     const n = makeNote('c');
+    timing('anim');
     audio.play('keys');
     ctx.light('monitor', 1, 0.8);
     // a gentle flicker, well under 3 per second
@@ -543,8 +581,9 @@ const LITTLE = {
     n.el.classList.add('note--wide');
     const row = n.el.querySelector('.note__row'); row.style.flexDirection = 'column'; row.style.alignItems = 'stretch';
     n.media.classList.add('note__media--booth');
-    for (const v of LT.d.videos) n.media.append(video(v));
-    n.media.append(photo({ ...LT.d.tray, size: 'card' }));
+    const items = [...LT.d.videos.map((v) => video(v)), photo({ ...LT.d.tray, size: 'card' })];
+    items.forEach((it) => { it.classList.add('is-waiting'); n.media.append(it); });
+    timing('anim');
     n.text();
     for (let i = 0; i < strips.length; i++) {
       gsap.fromTo(strips[i].rotation, { x: 0.45 }, { x: 0, duration: D(0.5), ease: 'back.out(3)' });
@@ -552,6 +591,7 @@ const LITTLE = {
       await wait(reduced() ? 0.05 : 0.22);
     }
     burstAt(ctx, ctx.objs.cork, [0, 0, 0.05], 0.6);
+    items.forEach((it, i) => it.ready.then(() => resolvePhoto(it, 0.3 + i * 0.3))); // the clips and the tray after the flutter
     await n.done;
   },
 };

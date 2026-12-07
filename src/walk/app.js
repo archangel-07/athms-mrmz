@@ -35,6 +35,8 @@ const params = new URLSearchParams(location.search);
 const WINDOWS = [[1.75, 0], [8.0, 0], [4.9, 8]]; // window centres (x, z)
 const START = { x: 1.65, z: 7.3, yaw: -0.35 }; // just inside the front door, looking into the living room
 const V = new THREE.Vector3();
+const REACH = 3; // m: nothing opens from farther than this
+const ownOf = (objs) => { const S = new Set(); objs.forEach((o) => o.traverse((m) => m.isMesh && S.add(m))); return S; };
 const V2 = new THREE.Vector3();
 const D_ = 8; // apartment depth (z)
 // the window light takes on the color of the last thing she opened
@@ -612,9 +614,10 @@ class Walk {
   updatePrompts() {
     const w = this.walker, P = this.prompts, mode = this.mode;
     if (document.querySelector('.rooms-menu:not([hidden]), .settings.is-open')) { P.set(this.touch ? [] : [{ id: 'back', keys: ['Esc'], verb: 'Back', always: true }]); return; }
-    if (mode === 'chapter') {
-      const c = document.querySelector('.sheet__close');
-      P.set(!this.touch && c && c.style.visibility !== 'hidden' ? [{ id: 'close', keys: ['Esc'], verb: 'Close' }] : []);
+    if (mode === 'chapter' || mode === 'little') {
+      const c = document.querySelector('.sheet__close'), n = document.querySelector('.note.is-open');
+      const can = n || (c && c.style.visibility !== 'hidden');
+      P.set(!this.touch && can ? [{ id: 'close', keys: ['Enter'], verb: 'to close', always: true }, { id: 'esc', keys: ['Esc'], verb: 'Back', always: true }] : []);
       return;
     }
     if (mode !== 'walk') { P.set([]); return; }
@@ -710,12 +713,9 @@ class Walk {
     });
     medals.append(list);
     const count = document.createElement('span'); count.className = 'medals__count'; medals.append(count);
-    // lemons found, always on show: a little drawn lemon and "0 of 3"
-    const lc = document.createElement('span'); lc.className = 'medals__lemons'; lc.setAttribute('role', 'status');
-    lc.innerHTML = '<svg viewBox="0 0 24 16" width="20" height="14" aria-hidden="true"><path d="M2 8c0-3 4-6 10-6s10 3 10 6-4 6-10 6S2 11 2 8z" fill="#F2D33B" stroke="#B8901C" stroke-width="1.2"/><path d="M21.5 8l2-.6M2.5 8l-2 .6" stroke="#B8901C" stroke-width="1.4" stroke-linecap="round"/></svg><span></span>';
-    medals.append(lc);
+    // (no lemon counter: the lemons are a hidden easter egg; progress is saved quietly)
     app.append(medals);
-    this.medals = medals; this.medalCount = count; this.lemonCount = lc;
+    this.medals = medals; this.medalCount = count;
 
     // keyboard path: every spot as a button (Tab to it, Enter to open), and the rooms
     const nav = document.createElement('nav'); nav.className = 'walk-spots'; nav.setAttribute('aria-label', 'Things in the apartment'); nav.hidden = true;
@@ -778,9 +778,6 @@ class Walk {
       m.svg.setAttribute('aria-label', `${m.name}: ${done ? 'opened' : 'not yet'}`);
     }
     this.medalCount.textContent = `${n}/10`;
-    const nl = LEMON.ids.filter((x) => state.hasLemon(x)).length;
-    this.lemonCount.lastChild.textContent = `${nl} of ${LEMON.ids.length}`;
-    this.lemonCount.setAttribute('aria-label', `Lemons found: ${nl} of ${LEMON.ids.length}`);
     for (const [id, b] of Object.entries(this.spotBtns)) {
       const locked = id === 'c7' && !state.mirrorOpen();
       b.textContent = `${this.spots[id].label}${locked ? ' (locked for now)' : s.done.includes(id) && id !== 'c7' ? ' (opened)' : ''}`;
@@ -826,11 +823,30 @@ class Walk {
     const sphere = (objs) => { const b = new THREE.Box3(); objs.forEach((o) => b.expandByObject(o)); return b.getBoundingSphere(new THREE.Sphere()); };
     for (const [id, s] of Object.entries(this.spots)) {
       const objs = [this.objs[s.obj], ...(s.also || []).map((k) => this.objs[k])];
-      T.push({ kind: 'spot', id, sph: sphere(objs), reach: 3, cone: 0.8 });
+      T.push({ kind: 'spot', id, sph: sphere(objs), reach: REACH, cone: 0.8, own: ownOf(objs) });
     }
-    for (const [id, l] of Object.entries(this.lemonObjs)) T.push({ kind: 'lemon', id, obj: l, sph: sphere([l]), reach: 2.2, cone: 0.93 });
+    for (const [id, l] of Object.entries(this.lemonObjs)) T.push({ kind: 'lemon', id, obj: l, sph: sphere([l]), reach: 2.4, cone: 0.93, own: ownOf([l]) });
     return (this._targets = T);
   }
+
+  // Line of sight: rays from the eye to a few points on the target, against every solid
+  // surface (the same meshes that write the invisible depth layer, and the walls),
+  // ignoring the target's own meshes. Visible if any of them gets through.
+  seen(t) {
+    const eye = this.cam.position, rc = this._los ||= new THREE.Raycaster();
+    this._solid ||= this.meshes.filter((m) => { const lk = m.userData.look; return lk.kind !== 'glass' && !lk.fade; });
+    const c = t.sph.center, r = t.sph.radius;
+    for (const o of [[0, 0, 0], [0, 0.45, 0], [0.35, 0.1, 0], [-0.35, 0.1, 0]]) {
+      const p = V2.set(c.x + o[0] * r, c.y + o[1] * r, c.z + o[2] * r);
+      const dir = p.sub(eye); const d = dir.length(); dir.divideScalar(d);
+      rc.set(eye, dir); rc.near = 0; rc.far = d;
+      const hits = rc.intersectObjects(this._solid, false);
+      if (!hits.some((h) => !t.own.has(h.object))) return true;
+    }
+    return false;
+  }
+  // how far she is from it: from the eye to the nearest side of the target
+  reachOf(t) { return Math.max(0, t.sph.center.distanceTo(this.cam.position) - t.sph.radius * 0.6); }
 
   // the nearest thing within reach that she is roughly looking at, and not behind a wall
   pick() {
@@ -840,18 +856,14 @@ class Walk {
     for (const t of this.targets()) {
       if (t.kind === 'lemon' && (state.hasLemon(t.id) || !this.lemonOut(t.id))) continue;
       const d = t.sph.center.distanceTo(eye);
-      if (d > t.reach + t.sph.radius * 0.5) continue;
+      if (this.reachOf(t) > t.reach) continue; // out of reach: no hover, no tint
       const dot = V.copy(t.sph.center).sub(eye).normalize().dot(fwd);
       const cone = Math.min(t.cone, Math.cos(Math.atan2(t.sph.radius, d) + Math.acos(t.cone)));
       if (dot < cone) continue;
       const score = dot - d * 0.06 + (t.kind === 'lemon' ? 0.05 : 0);
       if (score > bs) { bs = score; best = t; }
     }
-    if (best) { // walls in the way?
-      const dir = best.sph.center.clone().sub(eye); const d = dir.length(); dir.divideScalar(d);
-      const rc = new THREE.Raycaster(eye, dir, 0, d - best.sph.radius * 0.5);
-      if (rc.intersectObjects(this.walls, false).length) best = null;
-    }
+    if (best && !this.seen(best)) best = null; // never through a wall or a cabinet
     return best;
   }
 
@@ -914,10 +926,12 @@ class Walk {
       const d = hit.distanceTo(rc.ray.origin);
       if (d < bd) { bd = d; best = { t, p: hit.clone() }; }
     }
+    // only within reach (about 3 m) and in plain sight
+    if (best && (this.reachOf(best.t) > best.t.reach || !this.seen(best.t))) best = null;
     if (best) {
       this.rip(best.p, 0.9);
-      if (best.t.kind === 'lemon') { if (bd < 3.2) this.lemon(best.t.id); }
-      else if (bd < 4.5) this.openSpot(best.t.id);
+      if (best.t.kind === 'lemon') this.lemon(best.t.id);
+      else this.openSpot(best.t.id);
     } else if (wall) this.rip(wall.point, 0.9);
   }
 
@@ -970,10 +984,13 @@ class Walk {
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, look, new THREE.Vector3(0, 1, 0)));
     // keep the object in the clear part of the screen: left of the desktop panel
     // (clamp(420, 30vw, 560) wide), above the phone sheet (45% high, under the top buttons)
+    // small stories: the card on the right (28% wide, 52 px in), so the object sits in the
+    // left two thirds, never under the card and never at the screen center; on a phone the
+    // bottom sheet is 46% high
     const desk = w >= 900 && w >= h;
-    const panel = Math.min(560, Math.max(420, w * 0.3));
+    const panel = little ? Math.max(340, w * 0.28) + 52 : Math.min(560, Math.max(420, w * 0.3));
     const ox = desk ? panel / (2 * w) : landPhone ? 0.22 : 0;
-    const oy = desk ? 0 : landPhone ? 0 : portrait ? 0.165 : 0.2;
+    const oy = desk ? 0 : landPhone ? 0 : portrait ? (little ? 0.19 : 0.165) : 0.2;
     return { pos, q, ox, oy };
   }
 
@@ -1202,9 +1219,7 @@ class Walk {
     this.rip(this.worldPos(l), 0.8);
     gsap.to(l.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 0.35, ease: 'back.in(2)', onComplete: () => { l.visible = false; l.scale.set(1, 1, 1); } });
     const n = LEMON.ids.filter((x) => state.hasLemon(x)).length;
-    this.lemonCount.lastChild.textContent = `${n} of ${LEMON.ids.length}`;
-    this.lemonCount.setAttribute('aria-label', `Lemons found: ${n} of ${LEMON.ids.length}`);
-    lemonNote(n === LEMON.ids.length ? LEMON.all : LEMON.found, n === LEMON.ids.length ? '' : `${n} of ${LEMON.ids.length}`);
+    lemonNote(n === LEMON.ids.length ? LEMON.all : LEMON.found); // no count: she never learns how many there are
     this.target = null;
   }
 

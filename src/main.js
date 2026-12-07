@@ -1,6 +1,6 @@
 import './styles/main.css';
 import { tryPasscode, restoreSession } from './lib/crypto.js';
-import { makeLace } from './lib/lacecanvas.js';
+import { makeLace, lacePair } from './lib/lacecanvas.js';
 import { initAudio, play, setMuted, isMuted, ambientOff } from './audio/audio.js';
 import { player } from './audio/player.js';
 import { initMusicUI } from './ui/music.js';
@@ -23,7 +23,8 @@ const bar = loader.querySelector('.loader__bar i');
 const p3 = prologue[3];
 loader.querySelector('.loader__line').textContent = p3.slice(p3.indexOf('It took'));
 loader.querySelector('.loader__credits').textContent = credits;
-const loaderLace = makeLace(loader, { theme: 'dark', layout: 'page', draw: true, dur: 3200 });
+const pair = lacePair(); // the loader and the login share one pattern, new each load
+const loaderLace = makeLace(loader, { theme: 'dark', layout: 'page', draw: true, dur: 3200, ...pair });
 let shown = 0;
 const progress = (k) => { shown = Math.max(shown, k); bar.style.transform = `scaleX(${shown.toFixed(3)})`; };
 const t0 = performance.now();
@@ -40,7 +41,7 @@ appP.then((m) => { progress(0.05); return m.prepare(progress); })
   });
 
 // lace runs off the page edges behind the card, never around it
-makeLace(gate, { theme: 'light', layout: 'page' });
+makeLace(gate, { theme: 'light', layout: 'page', ...pair });
 
 function syncMute() {
   const m = isMuted();

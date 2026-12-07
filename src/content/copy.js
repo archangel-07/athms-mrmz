@@ -15,7 +15,6 @@ export const chapters = {
     photos: [
       { key: 'fangs_hall', alt: 'Madeline in a black corset and plastic vampire fangs, laughing, while Angelo hugs her from behind in black angel wings and a feather halo, in a dorm hallway.' },
       { key: 'fangs_zoo', alt: 'Angelo and Madeline at a Halloween party dressed as Nick and Judy from Zootopia, in front of a wall of yellow caution tape. She is wearing bunny ears and throwing a peace sign.' },
-      { key: 'strip_ican', alt: 'A red ICAN photobooth strip with three photos of them in Halloween horns and cat ears. In the middle one he is kissing her cheek.' },
     ],
   },
   c2: {

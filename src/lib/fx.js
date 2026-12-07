@@ -1,4 +1,6 @@
 // Sparkles (only ever as an answer to something she did), the lemon note, text reveals.
+// timing marks per story (animation, text, photo), read by scripts/check-timing.cjs
+export const timing = (k) => { const T = (window.__ofyTiming ||= { id: null, marks: [] }); T.marks.push([T.id, k, performance.now()]); };
 import gsap from 'gsap';
 import { reduced } from './motion.js';
 
@@ -30,10 +32,9 @@ export function sparkleAt(el, n, spread) {
 }
 
 // A small note when she finds a lemon. Quiet: no stamp, no fanfare.
-export function lemonNote(text, count = '') {
+export function lemonNote(text) {
   document.querySelector('.lemon-line')?.remove();
   const ln = Object.assign(document.createElement('div'), { className: 'lemon-line', textContent: text });
-  if (count) { const c = document.createElement('span'); c.className = 'lemon-line__count'; c.textContent = count; ln.append(c); }
   ln.setAttribute('role', 'status');
   document.body.append(ln);
   gsap.timeline({ onComplete: () => ln.remove() })
@@ -43,6 +44,7 @@ export function lemonNote(text, count = '') {
 
 // Soft dot-dissolve: a few words at a time resolve from a dot mask.
 export function reveal(el, text, { chunk = 3, gap = 0.22, delay = 0 } = {}) {
+  if (delay > 0) setTimeout(() => timing('text'), delay * 1000); else timing('text');
   el.textContent = '';
   const words = text.split(/\s+/).filter(Boolean);
   const els = [];
@@ -61,9 +63,13 @@ export function reveal(el, text, { chunk = 3, gap = 0.22, delay = 0 } = {}) {
 }
 
 // Photo resolves from a dot mask into full color.
+// A photo waits hidden (class is-waiting, its space kept) until its moment; this is the
+// moment. Each one is logged for scripts/check-timing.cjs.
 export function resolvePhoto(fig, delay = 0) {
   const img = fig.querySelector('img,video');
   if (!img) return;
+  const show = () => { fig.classList.remove('is-waiting'); timing('photo'); };
+  if (delay > 0) setTimeout(show, delay * 1000); else show();
   if (reduced()) { gsap.fromTo(fig, { opacity: 0 }, { opacity: 1, duration: 0.4, delay }); return; }
   fig.classList.add('is-resolving');
   gsap.fromTo(img, { '--r': '0px', filter: 'grayscale(1) contrast(1.15)' }, {

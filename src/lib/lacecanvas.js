@@ -20,14 +20,20 @@ const THEMES = {
 // seeded random, and a different variant from last time for each layout
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const lastPick = {};
+// the loader and login pair is remembered across visits (localStorage), so a new load
+// never repeats the last pattern; other pages only within the visit
 function pick(kind, n, r) {
+  const store = kind === 'pair' ? localStorage : sessionStorage;
   let prev = lastPick[kind];
-  try { prev ??= +sessionStorage.getItem(`ofy.lace.${kind}`); } catch { /* storage unavailable */ }
+  try { prev ??= +store.getItem(`ofy.lace.${kind}`); } catch { /* storage unavailable */ }
   let v = Math.floor(r() * n); if (n > 1 && v === prev) v = (v + 1 + Math.floor(r() * (n - 1))) % n;
   lastPick[kind] = v;
-  try { sessionStorage.setItem(`ofy.lace.${kind}`, String(v)); } catch { /* storage unavailable */ }
+  try { store.setItem(`ofy.lace.${kind}`, String(v)); } catch { /* storage unavailable */ }
   return v;
 }
+// One pattern for the loader and the login screen: the same seed and variant, so the
+// dark loader fades into a light login with the very same lace. New on every load.
+export function lacePair() { const seed = (Math.random() * 2 ** 31) | 0; return { seed, variant: pick('pair', 5, rng(seed)) }; }
 
 // place a piece: [piece, x, y (css px of its top-left), pitch, flipX, flipY, rotated a quarter turn]
 // A corner piece placed at corner k (0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right),
@@ -103,7 +109,7 @@ function framePieces(w, h, r) {
 
 export function makeLace(host, opt = {}) {
   const o = { theme: 'light', layout: 'page', draw: false, dur: 2600, r: 0.95, seed: (Math.random() * 2 ** 31) | 0, ...opt };
-  const variant = o.layout === 'page' ? pick('page', 5, rng(o.seed)) : 0;
+  const variant = o.layout !== 'page' ? 0 : o.variant ?? pick('page', 5, rng(o.seed));
   const T = THEMES[o.theme] || THEMES.light;
   const cv = document.createElement('canvas');
   cv.className = `lace-cv lace-cv--${o.layout}`;

@@ -192,7 +192,6 @@ button { font: inherit; color: inherit; }
 .hint.is-hidden { opacity: 0; }
 
 /* ---------- medallions ---------- */
-.medals__lemons { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding-left: 8px; border-left: 1px solid rgba(85, 40, 111, .25); font: 500 .78rem/1 var(--sans); color: var(--plum); white-space: nowrap; }
 .medals { position: fixed; z-index: 11; left: max(8px, env(safe-area-inset-left)); top: calc(12px + var(--safe-t)); display: flex; gap: 2px; align-items: center; max-width: calc(100vw - 120px); padding: 6px 8px; border-radius: 999px; background: rgba(251, 243, 238, .78); }
 .medal { width: 20px; height: 20px; display: block; }
 .medal circle { transition: fill .5s var(--ease-out), r .5s var(--ease-out); }
@@ -341,7 +340,6 @@ button { font: inherit; color: inherit; }
 .rooms-menu { position: fixed; z-index: 55; right: max(10px, env(safe-area-inset-right)); top: calc(62px + var(--safe-t)); display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 16px; background: rgba(251, 243, 238, .97); box-shadow: 0 10px 30px -16px rgba(85, 40, 111, .6); }
 .rooms-menu button { min-height: 44px; min-width: 160px; padding: 0 16px; border: 0; border-radius: 10px; background: transparent; color: var(--plum); font: 500 .95rem var(--sans); text-align: left; cursor: pointer; }
 .rooms-menu button:hover, .rooms-menu button:focus-visible { background: var(--mist); outline: none; }
-.lemon-line__count { display: block; margin-top: 2px; font-family: var(--sans); font-size: .78rem; letter-spacing: .08em; color: var(--burgundy); }
 .walk-dbg { position: fixed; z-index: 11; left: 12px; top: calc(58px + var(--safe-t)); display: flex; gap: 8px; align-items: center; font-family: var(--sans); font-size: .75rem; color: var(--plum); background: rgba(251, 243, 238, .85); padding: 4px 8px; border-radius: 10px; }
 
 /* ---------- music: now-playing pill + queue menu ---------- */
@@ -481,16 +479,25 @@ body.panel-up .hud { opacity: 0; transform: translateY(-14px); pointer-events: n
   .sheet__stage.is-stack > div > div { flex-direction: column !important; gap: 14px !important; }
   .stack-line { display: flex; gap: 12px; justify-content: center; align-items: center; width: 100%; }
 }
-/* small stories: a centered card in a lace frame, no side panel, on every screen */
-.note, .note.note--wide { left: 50%; right: auto; top: 50%; bottom: auto; width: min(90vw, 560px); max-height: min(84vh, 760px); max-height: min(84dvh, 760px); height: auto;
-  transform: translate(-50%, -46%) scale(.96); opacity: 0; border-radius: 18px; padding: calc(34px * var(--ui-scale, 1)) 34px 30px; overflow: visible;
-  background: #fff; box-shadow: 0 22px 60px -30px rgba(33, 11, 44, .7); transition: transform .5s var(--ease-out), opacity .4s var(--ease-soft); }
-.note.is-open { transform: translate(-50%, -50%); opacity: 1; }
-.note .note__in { max-height: calc(min(84dvh, 760px) - 64px); }
-.note .note__row { flex-direction: column; align-items: stretch; gap: 16px; }
+/* small stories (round 4.5): on a wide screen a card on the right, about 28% wide and
+   centered vertically, in the lace frame (the object stays in the left two thirds); on a
+   phone a bottom sheet that leaves the object clear above it */
+.note, .note.note--wide { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: auto; max-height: 46vh; max-height: 46dvh;
+  transform: translateY(105%); opacity: 1; border-radius: 18px 18px 0 0; padding: calc(30px * var(--ui-scale, 1)) 22px calc(18px + var(--safe-b)); overflow: visible;
+  background: #fff; box-shadow: 0 -10px 34px -20px rgba(33, 11, 44, .6); transition: transform .5s var(--ease-out), opacity .4s var(--ease-soft); }
+.note.is-open { transform: none; }
+.note .note__in { max-height: calc(46dvh - 52px); }
+.note .note__row { flex-direction: column; align-items: stretch; gap: 12px; }
 .note .note__row > .btn { align-self: flex-end; }
 .note .note__media { max-height: none; justify-content: center; flex-wrap: wrap; }
-.note .note__media img, .note .note__media video { max-height: min(46vh, 420px); }
+.note .note__media img, .note .note__media video { max-height: min(24vh, 220px); }
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+  .note, .note.note--wide { left: auto; right: 52px; top: 50%; bottom: auto; width: 28vw; min-width: 340px; max-height: min(84vh, 820px); max-height: min(84dvh, 820px);
+    transform: translate(40px, -50%); opacity: 0; border-radius: 18px; padding: calc(34px * var(--ui-scale, 1)) 30px 28px; box-shadow: 0 22px 60px -30px rgba(33, 11, 44, .7); }
+  .note.is-open { transform: translate(0, -50%); opacity: 1; }
+  .note .note__in { max-height: calc(min(84dvh, 820px) - 64px); }
+  .note .note__media img, .note .note__media video { max-height: min(46vh, 420px); }
+}
 .lace-cv--frame { position: absolute; inset: -28px; width: calc(100% + 56px); height: calc(100% + 56px); pointer-events: none; }
 .note > *:not(.lace-cv) { position: relative; }
 @media (prefers-reduced-motion: reduce) { .note, .note.is-open { transition: opacity .3s !important; } }
@@ -506,3 +513,25 @@ body.panel-up .hud { opacity: 0; transform: translateY(-14px); pointer-events: n
 
 /* round 4.5: UI sparkle is the small 2D gold star again (room sparkles are 3D) */
 .sparkle { position: absolute; width: 18px; height: 18px; margin: -9px; fill: var(--gold); pointer-events: none; filter: drop-shadow(0 0 4px rgba(255, 210, 120, 0.7)); }
+
+/* a story's photos wait, hidden but with their space kept, until their moment */
+.photo.is-waiting { visibility: hidden; }
+
+/* round 4.5: controls and hints at the top left, directly under the discovery counter,
+   in the settings look (paper, plum, a dotted lace edge); clear of the top-right buttons,
+   the reticle and the story frames. Phones: the counter has its own row under the song. */
+.prompts, .hint { top: calc(58px + var(--safe-t)); bottom: auto; left: max(8px, env(safe-area-inset-left)); max-width: min(46vw, 520px); }
+.hint { top: calc(116px + var(--safe-t)); }
+@media (max-width: 640px) { .prompts, .hint { top: calc(152px + var(--safe-t)); bottom: auto; left: 12px; max-width: calc(100vw - 24px); }
+  .hint { top: calc(206px + var(--safe-t)); } }
+@media (max-height: 500px) and (orientation: landscape) { .prompts, .hint { top: calc(54px + var(--safe-t)); bottom: auto; left: max(12px, env(safe-area-inset-left)); max-width: 46vw; }
+  .hint { top: calc(104px + var(--safe-t)); } }
+
+/* prologue captions on a phone held sideways: sized from the height, at most about 22%
+   of it, the Next button beside the bar, so the scene stays visible */
+@media (max-height: 500px) and (orientation: landscape) {
+  .beats { grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 12px; padding: 0 max(16px, env(safe-area-inset-right)) max(8px, var(--safe-b)) max(16px, env(safe-area-inset-left)); }
+  .beats__box { width: 100%; max-width: 760px; justify-self: center; min-height: 0; max-height: 22vh; margin: 0; padding: 1.2vh 18px 1.5vh; overflow: hidden; }
+  .beats__text { max-width: 64ch; font-size: clamp(.85rem, 4.4vh, 1.15rem); line-height: 1.25; }
+  .beats__next { min-height: 44px; }
+}
