@@ -13,6 +13,7 @@ import { Post } from './post.js';
 import { Walker } from './controls.js';
 import { buildHall, HALL } from './hall.js';
 import { makeReactor } from './react.js';
+import { makeSparkle3D } from './sparkle3d.js';
 import { reduced } from '../lib/motion.js';
 import { state, ALL, CHAPTERS, LITTLE } from '../lib/state.js';
 import { sparkle, lemonNote, reveal } from '../lib/fx.js';
@@ -69,7 +70,7 @@ async function boot(progress) {
   const app = new Walk(renderer);
   window.__walk = app;
   window.__state = state;
-  window.__ofy = { gsap, player, photo, settings, DEFAULTS, sparkle }; // hooks for scripts/check-layout.cjs
+  window.__ofy = { gsap, player, photo, settings, DEFAULTS, sparkle }; // app.sparkle3 is the room's 3D sparkle // hooks for scripts/check-layout.cjs
   try { await app.init(progress); } catch (e) { console.error(e); return null; }
   return app;
 }
@@ -191,6 +192,7 @@ class Walk {
     // the apartment: sampled a little at a time so the loader keeps drawing
     await this.sampleApartment((k) => progress(0.08 + k * 0.6));
     this.sparkles();
+    this.spk3 = makeSparkle3D(this.u, { phone: this.phone }); this.scene.add(this.spk3.group); // compiled in the warm-up
     this.shafts();
     this.boothQuads();
     await this.warmUp((k) => progress(0.68 + k * 0.32));
@@ -1196,7 +1198,7 @@ class Walk {
     const l = this.lemonObjs[id];
     const p = this.project(l, [0, 0.03, 0]);
     audio.play('pluck');
-    sparkle(p.x, p.y, 5, 34);
+    this.sparkle3(l, [0, 0.03, 0], { size: 0.8 });
     this.rip(this.worldPos(l), 0.8);
     gsap.to(l.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 0.35, ease: 'back.in(2)', onComplete: () => { l.visible = false; l.scale.set(1, 1, 1); } });
     const n = LEMON.ids.filter((x) => state.hasLemon(x)).length;
@@ -1307,6 +1309,17 @@ class Walk {
       m.frustumCulled = false; m.renderOrder = 2;
       this.scene.add(m);
     }
+  }
+
+  // The gold sparkle for an object in the room: 3D, from the object, depth-tested.
+  // Reduce motion: no effect and no sound.
+  sparkle3(obj, off = [0, 0, 0], opts) {
+    if (reduced() || !this.spk3) return;
+    // it rises out of the top of the object (from inside, the object's own depth would hide it)
+    let at = obj.isVector3 ? obj : null;
+    if (!at) { const bb = new THREE.Box3().setFromObject(obj); at = bb.getCenter(new THREE.Vector3()); at.y = bb.max.y - (bb.max.y - bb.min.y) * 0.12; }
+    const v = this.spk3.fire(at, this.cam, opts);
+    audio.play(v, { volume: 0.5 });
   }
 
   // Gold glints: a small dot with a soft halo, bright enough to bloom.
@@ -1451,6 +1464,7 @@ class Walk {
       const wk = this.walker, on = mode === 'walk' && (wk.locked || (this.touch && wk.dragging));
       this.reticle.classList.toggle('is-on', on); this.reticle.classList.toggle('is-hot', on && !!this.target);
       this.chTick?.(this.clock, dt);
+      this.spk3?.update();
       if (this.clock > (this.nextGlint ??= 6)) { this.nextGlint = this.clock + 9 + Math.random() * 2; this.glint(); }
     }
     const r = this.r;

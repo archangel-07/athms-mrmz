@@ -228,8 +228,8 @@ const SCRIPTS = {
     gsap.to(chip.rotation, { x: Math.PI / 2, z: 1.2, duration: fall.duration() * 0.6, ease: 'power1.in' });
     f.userData.restoreChip = () => { gsap.killTweensOf([chip.position, chip.rotation]); inner.add(chip); chip.position.copy(home0.p); chip.rotation.copy(home0.r); chip.scale.copy(home0.s); };
     await wait(D(1.0));
-    const p = burstAt(ctx, f, [0, 0.02, 0], 1.4);
-    sparkle(p.x, p.y, 5, 40);
+    burstAt(ctx, f, [0, 0.02, 0], 1.4);
+    ctx.app.sparkle3(f, [0, 0.02, 0]);
     s.text();
     await g.ready().catch(() => {}); g.reveal(0.4);
     await wait(D(2));
@@ -269,8 +269,8 @@ const SCRIPTS = {
     await wait(D(1.1));
     audio.play('ding');
     audio.play('yes', { delay: 1.1, volume: 0.4 }); // brownie reveal
-    const p = burstAt(ctx, dish, [0, 0.08, 0], 0.7);
-    sparkle(p.x, p.y, 4, 30);
+    burstAt(ctx, dish, [0, 0.08, 0], 0.7);
+    ctx.app.sparkle3(dish, [0, 0.08, 0], { size: 0.85 });
     await wait(D(1.4));
     s.showClose();
     await s.done;
@@ -304,8 +304,8 @@ const SCRIPTS = {
     audio.play('yes');
     const y0 = mei.position.y;
     gsap.fromTo(mei.position, { y: y0 }, { y: y0 + 0.07, duration: 0.28, yoyo: true, repeat: 3, ease: 'power2.out' });
-    const r = board.getBoundingClientRect(); sparkle(r.left + r.width / 2, r.top + r.height / 2, 6, 70);
     burstAt(ctx, ctx.objs.letterboard, [0, 0.15, 0], 1);
+    ctx.app.sparkle3(ctx.objs.letterboard, [0, 0.15, 0]);
     s.text();
     await wait(D(2.2));
     await gsap.to(board, { opacity: 0, scale: 0.92, duration: 0.4 });
@@ -334,7 +334,7 @@ const SCRIPTS = {
     gsap.to(rose.rotation, { z: Math.PI / 2 - 0.05, duration: D(0.9), ease: 'power2.out' });
     await wait(D(0.75));
     audio.play('thump'); audio.play('fanfare', { delay: 0.2 });
-    const p = burstAt(ctx, rose, [0, 0.3, 0], 1); sparkle(p.x, p.y, 5, 36);
+    burstAt(ctx, rose, [0, 0.3, 0], 1); ctx.app.sparkle3(rose, [0, 0.3, 0]);
     s.text();
     await g.ready().catch(() => {}); g.reveal(0.4);
     await wait(D(2.2));
@@ -421,7 +421,7 @@ const SCRIPTS = {
     const g = gallery(s.stage, CH.c7.photos);
     await g.ready().catch(() => {});
     audio.play('chime');
-    sparkle(p.x, p.y, 4, 40);
+    ctx.app.sparkle3(m, [0, 0.36, 0]);
     g.reveal(0.9);
     s.text(undefined, 1.2);
     await wait(D(4));
@@ -510,8 +510,8 @@ const LITTLE = {
       await wait(D(0.42));
       audio.play('pop', { rate: 0.9 + i * 0.07 });
       heads[i].petals.forEach((p) => gsap.to(p.rotation, { x: 0.75, duration: D(0.7), ease: 'back.out(1.8)' }));
-      const p = burstAt(ctx, heads[i].h, [0, 0, 0], 0.35);
-      if (i === heads.length - 1) sparkle(p.x, p.y, 3, 24);
+      burstAt(ctx, heads[i].h, [0, 0, 0], 0.35);
+      if (i === heads.length - 1) ctx.app.sparkle3(heads[i].h, [0, 0, 0], { size: 0.8 });
     }
     await n.done;
   },

@@ -122,3 +122,8 @@ the heads at least 1 cm clear (5% margin on their radii).
 - Paths: 30% of heavy dots travel far (14 to 40% of the screen height at their distance), the rest 1.2 to 6%. The path winds around the axis (radius and angle both follow the spring, so 0 is the exact origin), never through its own surface, with depth drift for every heavy dot (far ones most). Springs as before: critically damped, home in 3 to 5 s.
 - Few hits: `fall` rises over seconds when the last 10 s give under about 0.9 hits/s and leans the heavy dots on the swell lift (up to 2.6x); `?debug` logs the hit rate per song when the song changes.
 - Reduce motion eases the heavy springs home on their own slow smoother (rate 0.9).
+
+### Sparkle
+- Objects in the room: `src/walk/sparkle3d.js`, a pool of three point systems (460 gold dots desktop, 260 phones, 4 four-point glints, one core). Positions come from per-dot seeds in the vertex shader, so a burst uploads only a few uniforms. Depth-tested (furniture and walls hide it), additive and above the bloom threshold. It starts at the top of the object's bounding box and spirals up and out, about a third of the screen high at that distance, and fades over 5.2 s. Three variants tied to the three sounds, never the same twice in a row, random rotation and direction. No rings. Compiled in the warm-up (programs 14).
+- UI (discovery counter, the letter's yes): the small 2D gold stars from before round 3 (`sparkle()` in `src/lib/fx.js`), no sound.
+- Reduce motion: neither, and no sparkle sound.

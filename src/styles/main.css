@@ -503,3 +503,6 @@ body.panel-up .hud { opacity: 0; transform: translateY(-14px); pointer-events: n
 .prompt__verb { color: var(--plum); }
 @media (max-width: 600px) { .prompts, .hint { bottom: calc(160px + var(--safe-b)); left: 14px; } }
 @media (max-height: 500px) and (orientation: landscape) { .prompts, .hint { bottom: calc(10px + var(--safe-b)); left: 160px; } }
+
+/* round 4.5: UI sparkle is the small 2D gold star again (room sparkles are 3D) */
+.sparkle { position: absolute; width: 18px; height: 18px; margin: -9px; fill: var(--gold); pointer-events: none; filter: drop-shadow(0 0 4px rgba(255, 210, 120, 0.7)); }
